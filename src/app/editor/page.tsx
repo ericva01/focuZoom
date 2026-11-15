@@ -11,8 +11,11 @@ import { useVideoPlayback } from "@/hooks/useVideoPlayback";
 import { useScreenRecorder } from "@/hooks/useScreenRecorder";
 import { generateSampleScreenRecording } from "@/utils/sampleVideoGenerator";
 import { clusterNearbyClicks, ungroupClickEvent, groupClickEvents, mergeOverlappingEvents } from "@/utils/clickClusterer";
+import { generateSmartAutoEffects, generateAutoEffects } from "@/utils/autoEffectGenerator";
+import { CreateVideoModal } from "@/components/editor/CreateVideoModal";
 import { AlertCircle, ChevronLeft, ChevronRight,
   X,
+  Sparkles,
 } from "lucide-react";
 import {
   AspectRatio,
@@ -59,6 +62,9 @@ export default function EditorPage() {
   const [metadata, setMetadata] = useState<VideoMetadata | null>(null);
   const [isGeneratingDemo, setIsGeneratingDemo] = useState<boolean>(false);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
+  const [autoEffectEnabled, setAutoEffectEnabled] = useState<boolean>(true);
+  const [autoEffectToast, setAutoEffectToast] = useState<string | null>(null);
   const [isAddMode, setIsAddMode] = useState<boolean>(false);
 
   // Multi-track video clips & multi-selection state
@@ -282,7 +288,49 @@ export default function EditorPage() {
         }));
       }
 
-      if (recEvents && recEvents.length > 0) {
+      // Automatic Effects Choreography Engine (Auto 3D Zooms & Dynamic Motion)
+      if (autoEffectEnabled) {
+        const smartEvents = generateSmartAutoEffects({
+          duration: recDuration,
+          cursorTrail: recMeta.cursorTrail,
+          recordedClicks: recEvents,
+          defaultZoomScale: config.defaultZoomScale,
+        });
+
+        setEvents(smartEvents);
+        if (smartEvents.length > 0) {
+          setSelectedEventId(smartEvents[0].id);
+        }
+
+        // Ensure 3D Cinematic camera engine configurations are active
+        setConfig((prev) => ({
+          ...prev,
+          renderMode: "3d-cinematic",
+          zoomEasing: "cubic-out",
+          cursorHaloStyle: "expanding-ring",
+          framingStyle: "focus-click",
+        }));
+
+        setAutoEffectToast(`✨ Auto Effect: ${smartEvents.length} dynamic 3D zoom keyframes generated!`);
+        setTimeout(() => setAutoEffectToast(null), 5000);
+
+        // Try AI-enhanced choreography if user has connected an AI API key
+        generateAutoEffects({
+          duration: recDuration,
+          cursorTrail: recMeta.cursorTrail,
+          recordedClicks: recEvents,
+          defaultZoomScale: config.defaultZoomScale,
+          tryAi: true,
+        })
+          .then((res) => {
+            if (res.isAiGenerated && res.events && res.events.length > 0) {
+              setEvents(res.events);
+              setAutoEffectToast(res.message);
+              setTimeout(() => setAutoEffectToast(null), 6000);
+            }
+          })
+          .catch(() => {});
+      } else if (recEvents && recEvents.length > 0) {
         setEvents(clusterNearbyClicks(recEvents, 0.8, config.defaultZoomScale, recMeta.cursorTrail));
       } else {
         setEvents([
@@ -650,6 +698,66 @@ export default function EditorPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Handle URL creation or auto-record triggers (e.g., from Dashboard or website CTA)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") === "true") {
+      setIsCreateModalOpen(true);
+    }
+    if (params.get("record") === "auto") {
+      setAutoEffectEnabled(true);
+      const timer = setTimeout(() => {
+        screenRecorder.startRecording();
+      }, 700);
+      return () => clearTimeout(timer);
+    }
+  }, [screenRecorder]);
+
+  const handleStartRecordWithAutoEffect = useCallback(
+    async ({
+      aspectRatio: ratio,
+      autoEffect: enableFx,
+      enableWebcam: withCam,
+    }: {
+      aspectRatio: AspectRatio;
+      autoEffect: boolean;
+      enableWebcam: boolean;
+    }) => {
+      setAutoEffectEnabled(enableFx);
+      if (ratio) {
+        setConfig((prev) => ({ ...prev, aspectRatio: ratio }));
+      }
+      setEnableWebcam(withCam);
+      setIsCreateModalOpen(false);
+      setTimeout(async () => {
+        await screenRecorder.startRecording({ enableWebcam: withCam });
+      }, 200);
+    },
+    [screenRecorder]
+  );
+
+  const handleStartBlankProject = useCallback((ratio: AspectRatio = "16:9") => {
+    recordHistory();
+    const newId = "proj-" + Date.now();
+    projectIdRef.current = newId;
+    createdAtRef.current = Date.now();
+    setProjectName("New Video Project");
+    setVideoSrc(null);
+    setMetadata(null);
+    setClips([]);
+    setSelectedClipId(null);
+    setEvents([]);
+    setSelectedEventId(null);
+    setConfig((prev) => ({
+      ...prev,
+      aspectRatio: ratio,
+      renderMode: "3d-cinematic",
+    }));
+    setLastActiveProjectId(newId);
+    window.history.replaceState(null, "", `?id=${newId}&ratio=${ratio}`);
+  }, [recordHistory]);
 
   // Save current project state (supports manual Ctrl+S/button or silent auto-save)
   const handleSaveProject = useCallback(
@@ -1606,6 +1714,9 @@ export default function EditorPage() {
         clickCount={screenRecorder.clickCount}
         onStartRecording={screenRecorder.startRecording}
         onStopRecording={screenRecorder.stopRecording}
+        onOpenCreateModal={() => setIsCreateModalOpen(true)}
+        autoEffectEnabled={autoEffectEnabled}
+        onToggleAutoEffect={() => setAutoEffectEnabled((prev) => !prev)}
         onOpenAiAgent={() => {
           setIsInspectorCollapsed(false);
           setInspectorActiveTab("ai");
@@ -1765,6 +1876,9 @@ export default function EditorPage() {
               clickCount={screenRecorder.clickCount}
               onStartRecording={screenRecorder.startRecording}
               onStopRecording={screenRecorder.stopRecording}
+              onOpenCreateModal={() => setIsCreateModalOpen(true)}
+              autoEffectEnabled={autoEffectEnabled}
+              onToggleAutoEffect={() => setAutoEffectEnabled((prev) => !prev)}
               availableCameras={screenRecorder.availableCameras}
               enableWebcam={enableWebcam}
               onToggleWebcam={() => {
@@ -1973,6 +2087,28 @@ export default function EditorPage() {
         isOpen={isAiSettingsOpen}
         onClose={() => setIsAiSettingsOpen(false)}
       />
+
+      {/* 9. Create Video Modal (Record with Auto Effect or Connect AI API Key) */}
+      <CreateVideoModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        onStartRecordWithAutoEffect={handleStartRecordWithAutoEffect}
+        onOpenAiSettings={() => {
+          setIsCreateModalOpen(false);
+          setIsAiSettingsOpen(true);
+        }}
+        onStartBlankProject={handleStartBlankProject}
+        onUploadVideo={handleFileUpload}
+        initialAspectRatio={config.aspectRatio}
+      />
+
+      {/* Auto Effect Feedback Toast Banner */}
+      {autoEffectToast && (
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/95 dark:bg-[#1C2733]/95 border border-select/60 text-white font-semibold text-xs shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-300">
+          <Sparkles className="w-4 h-4 text-select animate-pulse" />
+          <span>{autoEffectToast}</span>
+        </div>
+      )}
     </div>
   );
 }

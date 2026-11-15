@@ -49,6 +49,8 @@ import { AiAgentConfig, AiAgentProvider } from "@/types/aiAgent";
 import { useAppUpdater } from "@/hooks/useAppUpdater";
 import { AppUpdateBanner } from "@/components/desktop/AppUpdateBanner";
 import { AppUpdateModal } from "@/components/desktop/AppUpdateModal";
+import { CreateVideoModal } from "@/components/editor/CreateVideoModal";
+import { AiAgentSettingsModal } from "@/components/editor/AiAgentSettingsModal";
 
 type DashboardTab = "overview" | "videos" | "settings" | "ai";
 
@@ -58,6 +60,9 @@ export function DesktopAppDashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [savedProjects, setSavedProjects] = useState<SavedProject[]>([]);
   const [filterRatio, setFilterRatio] = useState<string>("all");
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [createModalRatio, setCreateModalRatio] = useState<AspectRatio>("16:9");
+  const [isAiSettingsModalOpen, setIsAiSettingsModalOpen] = useState(false);
 
   const {
     currentVersion,
@@ -220,6 +225,40 @@ export function DesktopAppDashboard() {
   useEffect(() => {
     setSavedProjects(getSavedProjects());
   }, []);
+
+  const handleOpenCreateModal = (aspectRatio: AspectRatio = "16:9") => {
+    setCreateModalRatio(aspectRatio);
+    setIsCreateModalOpen(true);
+  };
+
+  const handleStartRecordWithAutoEffectFromDashboard = ({
+    aspectRatio,
+    autoEffect,
+    enableWebcam,
+  }: {
+    aspectRatio: AspectRatio;
+    autoEffect: boolean;
+    enableWebcam: boolean;
+  }) => {
+    const newProj: SavedProject = {
+      id: "proj-" + Date.now(),
+      name: `Screen Recording (${aspectRatio})`,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      duration: 10,
+      aspectRatio,
+      clipCount: 1,
+      keyframeCount: 1,
+      config: {
+        aspectRatio,
+        cursorColor: "#F26A21",
+        rippleColor: "#F26A21",
+        renderMode: "3d-cinematic",
+      },
+    };
+    saveProject(newProj);
+    router.push(`/editor?id=${newProj.id}&record=auto&ratio=${aspectRatio}&webcam=${enableWebcam}&fx=${autoEffect}`);
+  };
 
   const handleCreateNew = (aspectRatio: AspectRatio = "16:9", title?: string) => {
     const newProj: SavedProject = {
@@ -490,7 +529,7 @@ export function DesktopAppDashboard() {
 
             {/* Signature Solid White Capsule Pill CTA */}
             <button
-              onClick={() => handleCreateNew("16:9")}
+              onClick={() => handleOpenCreateModal("16:9")}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-select hover:bg-select text-onselect text-xs font-bold shadow-[0_0_20px_rgba(242,106,33,0.3)] hover:shadow-[0_0_30px_rgba(242,106,33,0.5)] transition-all cursor-pointer active:scale-95"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
@@ -602,7 +641,7 @@ export function DesktopAppDashboard() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* Card 1: 16:9 Landscape Video */}
                 <button
-                  onClick={() => handleCreateNew("16:9")}
+                  onClick={() => handleOpenCreateModal("16:9")}
                   className={`p-4 rounded-2xl border transition-all text-left group flex items-start gap-3.5 cursor-pointer shadow-xs ${
                     isLight
                       ? "bg-white hover:bg-slate-50 border-slate-200 hover:border-select/60"
@@ -628,7 +667,7 @@ export function DesktopAppDashboard() {
 
                 {/* Card 2: 9:16 Vertical Reel */}
                 <button
-                  onClick={() => handleCreateNew("9:16")}
+                  onClick={() => handleOpenCreateModal("9:16")}
                   className={`p-4 rounded-2xl border transition-all text-left group flex items-start gap-3.5 cursor-pointer shadow-xs ${
                     isLight
                       ? "bg-white hover:bg-slate-50 border-slate-200 hover:border-select/60"
@@ -714,7 +753,7 @@ export function DesktopAppDashboard() {
 
                 {/* Left Preview Screen Player */}
                 <div
-                  onClick={() => handleCreateNew("16:9")}
+                  onClick={() => handleOpenCreateModal("16:9")}
                   className="relative w-full md:w-96 aspect-video rounded-2xl bg-[#0F161D] border border-white/10 shadow-2xl overflow-hidden flex items-center justify-center cursor-pointer group flex-shrink-0"
                 >
                   <div className="w-36 h-36 rounded-full border border-select/20 flex items-center justify-center relative">
@@ -794,7 +833,7 @@ export function DesktopAppDashboard() {
                       </p>
                     </div>
                     <button
-                      onClick={() => handleCreateNew("16:9")}
+                      onClick={() => handleOpenCreateModal("16:9")}
                       className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-select hover:bg-select text-onselect text-xs font-bold shadow-[0_0_20px_rgba(242,106,33,0.3)] transition-all cursor-pointer active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -889,7 +928,7 @@ export function DesktopAppDashboard() {
                   </div>
 
                   <button
-                    onClick={() => handleCreateNew("16:9")}
+                    onClick={() => handleOpenCreateModal("16:9")}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-select hover:bg-select text-onselect text-xs font-bold transition-all shadow-sm active:scale-95"
                   >
                     <Plus className="w-4 h-4" />
@@ -914,7 +953,7 @@ export function DesktopAppDashboard() {
                       : "Start by recording your screen or importing a local video."}
                   </p>
                   <button
-                    onClick={() => handleCreateNew("16:9")}
+                    onClick={() => handleOpenCreateModal("16:9")}
                     className="px-5 py-2.5 rounded-xl bg-select hover:bg-select text-onselect text-xs font-bold shadow-md transition-all active:scale-95 cursor-pointer"
                   >
                     Create First Video
@@ -1844,6 +1883,32 @@ export function DesktopAppDashboard() {
         releaseInfo={releaseInfo}
         onDownload={downloadUpdate}
         isLight={isLight}
+      />
+
+      {/* Create Video Options Modal */}
+      <CreateVideoModal
+        isOpen={isCreateModalOpen}
+        onClose={() => setIsCreateModalOpen(false)}
+        initialAspectRatio={createModalRatio}
+        onStartRecordWithAutoEffect={handleStartRecordWithAutoEffectFromDashboard}
+        onOpenAiSettings={() => {
+          setIsCreateModalOpen(false);
+          setIsAiSettingsModalOpen(true);
+        }}
+        onStartBlankProject={(ratio) => {
+          setIsCreateModalOpen(false);
+          handleCreateNew(ratio);
+        }}
+        onUploadVideo={() => {
+          setIsCreateModalOpen(false);
+          handleNativeImport();
+        }}
+      />
+
+      {/* AI Agent Configuration Settings Modal */}
+      <AiAgentSettingsModal
+        isOpen={isAiSettingsModalOpen}
+        onClose={() => setIsAiSettingsModalOpen(false)}
       />
     </div>
   );

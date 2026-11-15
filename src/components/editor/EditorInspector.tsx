@@ -30,6 +30,7 @@ import {
   Circle,
   Video,
   Sparkles,
+  Key,
 } from "lucide-react";
 import { AiAgentPanel } from "./AiAgentPanel";
 import { EditorStateSnapshot, EditorActionPayload } from "@/types/aiAgent";
@@ -107,6 +108,9 @@ interface EditorInspectorProps {
   stateSnapshot?: EditorStateSnapshot;
   onExecuteAiAction?: (action: EditorActionPayload) => Promise<any> | any;
   onOpenAiSettings?: () => void;
+  onOpenCreateModal?: () => void;
+  autoEffectEnabled?: boolean;
+  onToggleAutoEffect?: () => void;
   activeTab?: InspectorTab;
   onTabChange?: (tab: InspectorTab) => void;
 }
@@ -167,6 +171,9 @@ function EditorInspectorBase({
   stateSnapshot,
   onExecuteAiAction,
   onOpenAiSettings,
+  onOpenCreateModal,
+  autoEffectEnabled = true,
+  onToggleAutoEffect,
   activeTab: externalActiveTab,
   onTabChange,
 }: EditorInspectorProps) {
@@ -1360,15 +1367,55 @@ function EditorInspectorBase({
                   </Button>
                 </div>
               ) : (
-                <Button
-                  variant="primary"
-                  size="md"
-                  className="w-full"
-                  onClick={onStartRecording}
-                  leftIcon={<Video className="w-4 h-4" />}
-                >
-                  Start Screen Recording
-                </Button>
+                <div className="space-y-2.5">
+                  <Button
+                    variant="primary"
+                    size="md"
+                    className="w-full font-bold shadow-sm"
+                    onClick={onStartRecording}
+                    leftIcon={<Video className="w-4 h-4" />}
+                  >
+                    {autoEffectEnabled ? "Record Screen + Auto Effect" : "Start Screen Recording"}
+                  </Button>
+
+                  {onOpenCreateModal && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={onOpenCreateModal}
+                      leftIcon={<Sparkles className="w-3.5 h-3.5 text-select" />}
+                    >
+                      Create Options (Auto FX / AI Key)
+                    </Button>
+                  )}
+
+                  <div className="pt-1 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
+                    {onToggleAutoEffect && (
+                      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoEffectEnabled}
+                          onChange={onToggleAutoEffect}
+                          className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 text-select focus:ring-select"
+                        />
+                        <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                          <Sparkles className="w-3 h-3 text-select" /> Auto 3D Zooms
+                        </span>
+                      </label>
+                    )}
+
+                    {onOpenAiSettings && (
+                      <button
+                        onClick={onOpenAiSettings}
+                        className="text-select hover:underline font-semibold flex items-center gap-1 ml-auto"
+                        title="Configure AI API Key"
+                      >
+                        <Key className="w-3 h-3" /> AI Key
+                      </button>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
 

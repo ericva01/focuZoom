@@ -74,6 +74,14 @@ export function Navbar() {
           <LanguageSwitcher variant="navbar" />
 
           <Link
+            href={localePath("/editor?create=true")}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-select px-4 font-semibold text-onselect transition-opacity hover:opacity-90"
+            title="Create new video"
+          >
+            <span>+ Create</span>
+          </Link>
+
+          <Link
             href={localePath("/editor")}
             className="inline-flex min-h-[44px] items-center rounded-md bg-studio-ink px-[18px] font-medium text-white transition-colors hover:bg-studio-deep"
           >

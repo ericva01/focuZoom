@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Sparkles,
   Pencil,
+  Plus,
 } from "lucide-react";
 import { AspectRatio } from "@/types/editor";
 import { Button } from "@/components/ui/Button";
@@ -70,6 +71,10 @@ interface EditorHeaderProps {
   onOpenAiAgent?: () => void;
   isAiAgentOpen?: boolean;
   aiBridgeStatus?: "connected" | "disconnected" | "connecting";
+  // Creation Modal & Auto Effect
+  onOpenCreateModal?: () => void;
+  autoEffectEnabled?: boolean;
+  onToggleAutoEffect?: () => void;
 }
 
 function EditorHeaderBase({
@@ -90,6 +95,8 @@ function EditorHeaderBase({
   onOpenAiAgent,
   isAiAgentOpen = false,
   aiBridgeStatus = "disconnected",
+  onOpenCreateModal,
+  autoEffectEnabled = true,
 }: EditorHeaderProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
 
@@ -163,6 +170,20 @@ function EditorHeaderBase({
 
       {/* Right: AI Agent, recordscreen (icon), save (icon), and export */}
       <div className="flex items-center gap-2">
+        {/* Create Video Option Button */}
+        {onOpenCreateModal && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={onOpenCreateModal}
+            title="Create Video (Record with auto effect or connect AI API key)"
+            className="font-bold shadow-xs"
+            leftIcon={<Plus className="w-3.5 h-3.5" />}
+          >
+            <span>Create</span>
+          </Button>
+        )}
+
         {/* AI Agent Copilot & MCP Bridge Button */}
         {onOpenAiAgent && (
           <Button
@@ -191,7 +212,7 @@ function EditorHeaderBase({
             size="sm"
             onClick={onStopRecording}
             className="border-red-500/60 bg-red-600/20 text-red-500 hover:bg-red-600/30 shadow-[0_0_12px_rgba(239,68,68,0.4)] font-semibold"
-            title={`Recording in progress (${formatRecTime(recordingDuration)})${clickCount > 0 ? ` - ${clickCount} clicks logged` : ""}. Click to stop & import.`}
+            title={`Recording in progress (${formatRecTime(recordingDuration)})${clickCount > 0 ? ` - ${clickCount} clicks logged` : ""}. Click to stop & import with auto effects.`}
             leftIcon={
               <span className="relative flex items-center justify-center mr-0.5">
                 <span className="absolute inline-flex h-3.5 w-3.5 rounded-full bg-red-500 opacity-75 animate-ping" />
@@ -206,13 +227,23 @@ function EditorHeaderBase({
             variant="secondary"
             size="sm"
             onClick={onStartRecording}
-            title="Record Screen with click logging"
+            title={`Record Screen with click logging & ${autoEffectEnabled ? "Auto Effects" : "standard capture"}`}
             className="group"
             leftIcon={
               <Circle className="w-2.5 h-2.5 fill-[#F26A21] text-[#F26A21]" />
             }
           >
-            <span className="font-semibold text-slate-800 dark:text-slate-100">Record</span>
+            <span className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              Record
+              {autoEffectEnabled && (
+                <span
+                  className="text-[10px] font-bold text-select bg-select/15 px-1 py-0.5 rounded flex items-center gap-0.5"
+                  title="Auto 3D Zooms enabled"
+                >
+                  <Sparkles className="w-2.5 h-2.5" /> FX
+                </span>
+              )}
+            </span>
           </Button>
         )}
 
