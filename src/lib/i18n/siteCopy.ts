@@ -26,6 +26,10 @@ export interface SiteCopy {
   download: {
     title: string; lead: string; computer: string; installer: string; size: string; get: string;
     macHint: string; studioTitle: string; studioBody: string; newTitle: string; older: string;
+    installTitle: string; installLead: string; version: string; latest: string; system: string;
+    systems: Record<"win" | "mac" | "linux", string>; runIn: Record<"win" | "mac" | "linux", string>;
+    copy: string; copied: string; copyFailed: string; notes: Record<"win" | "mac" | "linux", string>;
+    allTitle: string; allLead: string; prerelease: string; files: string; noFiles: string; releasePage: string;
     platforms: Record<"win" | "macArm" | "macIntel" | "linux" | "deb" | "rpm", string>;
     kinds: Record<"exe" | "msi" | "dmg" | "appimage" | "deb" | "rpm", string>;
   };
@@ -124,7 +128,22 @@ const en: SiteCopy = {
     studioTitle: "Or use it in your browser",
     studioBody: "The studio also runs in a modern Chromium browser with nothing to install. Your recording is still edited and rendered on your own computer.",
     newTitle: "New in {version}",
-    older: "Earlier versions and full release notes",
+    older: "Release notes on GitHub",
+    installTitle: "Install from the command line",
+    installLead: "Paste one of these into a terminal. Each one downloads the installer straight from GitHub and installs it.",
+    version: "Version", latest: "latest", system: "Operating system",
+    systems: { win: "Windows", mac: "macOS", linux: "Linux" },
+    runIn: { win: "Run in PowerShell", mac: "Run in Terminal", linux: "Run in a terminal" },
+    copy: "Copy", copied: "Copied", copyFailed: "Copying did not work. Select the command and copy it by hand.",
+    notes: {
+      win: "If Windows SmartScreen says it protected your PC, choose More info, then Run anyway.",
+      mac: "The last line clears the quarantine flag. macOS needs this because FucuFlow is not yet signed with an Apple Developer ID.",
+      linux: "The .deb and .rpm commands ask for your password, because installing a package needs administrator rights.",
+    },
+    allTitle: "All versions",
+    allLead: "{count} releases, newest first. Open one to see its changes and installers.",
+    prerelease: "Pre-release", files: "{count} installers", noFiles: "No installers were attached to this release.",
+    releasePage: "Release page on GitHub",
     platforms: { win: "Windows 10 and 11, 64-bit", macArm: "macOS, Apple Silicon", macIntel: "macOS, Intel", linux: "Linux, 64-bit", deb: "Linux, Debian and Ubuntu", rpm: "Linux, Fedora and RHEL" },
     kinds: { exe: "Setup program (.exe)", msi: "MSI package, for managed installs", dmg: "Disk image (.dmg)", appimage: "AppImage, runs on most distributions", deb: "Package (.deb)", rpm: "Package (.rpm)" },
   },
@@ -243,7 +262,22 @@ const km: SiteCopy = {
     studioTitle: "ឬប្រើវាក្នុង Browser របស់អ្នក",
     studioBody: "ស្ទូឌីយោក៏ដំណើរការក្នុង Browser Chromium ទំនើបដោយមិនចាំបាច់ដំឡើងអ្វីឡើយ។ វីដេអូរបស់អ្នកនៅតែកាត់ត និង Render លើកុំព្យូទ័ររបស់អ្នកផ្ទាល់។",
     newTitle: "ថ្មីក្នុងកំណែ {version}",
-    older: "កំណែមុនៗ និងកំណត់ត្រាចេញផ្សាយពេញលេញ",
+    older: "កំណត់ត្រាចេញផ្សាយនៅលើ GitHub",
+    installTitle: "ដំឡើងតាម Command Line",
+    installLead: "បិទភ្ជាប់ Command មួយក្នុងចំណោមទាំងនេះទៅក្នុង Terminal។ Command នីមួយៗទាញយកកម្មវិធីដំឡើងពី GitHub ដោយផ្ទាល់ ហើយដំឡើងវា។",
+    version: "កំណែ", latest: "ថ្មីបំផុត", system: "ប្រព័ន្ធប្រតិបត្តិការ",
+    systems: { win: "Windows", mac: "macOS", linux: "Linux" },
+    runIn: { win: "ដំណើរការក្នុង PowerShell", mac: "ដំណើរការក្នុង Terminal", linux: "ដំណើរការក្នុង Terminal" },
+    copy: "ចម្លង", copied: "បានចម្លង", copyFailed: "ការចម្លងមិនដំណើរការទេ។ សូមជ្រើស Command ហើយចម្លងដោយដៃ។",
+    notes: {
+      win: "ប្រសិនបើ Windows SmartScreen បង្ហាញថាវាបានការពារកុំព្យូទ័ររបស់អ្នក សូមជ្រើស More info រួចជ្រើស Run anyway។",
+      mac: "បន្ទាត់ចុងក្រោយលុបសញ្ញា Quarantine ចេញ។ macOS ត្រូវការវា ព្រោះ FucuFlow មិនទាន់មានហត្ថលេខា Apple Developer ID នៅឡើយ។",
+      linux: "Command សម្រាប់ .deb និង .rpm នឹងសួររកពាក្យសម្ងាត់របស់អ្នក ព្រោះការដំឡើងកញ្ចប់ត្រូវការសិទ្ធិអ្នកគ្រប់គ្រង។",
+    },
+    allTitle: "កំណែទាំងអស់",
+    allLead: "ការចេញផ្សាយចំនួន {count} ថ្មីបំផុតនៅខាងលើ។ បើកមួយដើម្បីមើលការផ្លាស់ប្តូរ និងកម្មវិធីដំឡើងរបស់វា។",
+    prerelease: "កំណែសាកល្បង", files: "កម្មវិធីដំឡើង {count}", noFiles: "ការចេញផ្សាយនេះមិនមានកម្មវិធីដំឡើងភ្ជាប់មកទេ។",
+    releasePage: "ទំព័រចេញផ្សាយនៅលើ GitHub",
     platforms: { win: "Windows 10 និង 11, 64-bit", macArm: "macOS, Apple Silicon", macIntel: "macOS, Intel", linux: "Linux, 64-bit", deb: "Linux, Debian និង Ubuntu", rpm: "Linux, Fedora និង RHEL" },
     kinds: { exe: "កម្មវិធីដំឡើង (.exe)", msi: "កញ្ចប់ MSI សម្រាប់ការដំឡើងតាមស្ថាប័ន", dmg: "Disk Image (.dmg)", appimage: "AppImage ដំណើរការលើ Distribution ភាគច្រើន", deb: "កញ្ចប់ (.deb)", rpm: "កញ្ចប់ (.rpm)" },
   },
