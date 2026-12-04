@@ -1,6 +1,23 @@
 import { ClickEvent, ClickTarget, CursorPoint } from "@/types/editor";
 
 /**
+ * Fraction of the zoom-in that happens BEFORE the recorded click, so the camera
+ * is (almost) fully zoomed when the click lands instead of arriving after it.
+ */
+export const CLICK_ZOOM_LEAD_FRACTION = 0.85;
+
+/** Keyframe start time for a zoom whose first click happens at `clickTime`. */
+export function getLeadInStartTime(clickTime: number, zoomInDuration: number): number {
+  const lead = Math.max(0, zoomInDuration) * CLICK_ZOOM_LEAD_FRACTION;
+  return Math.max(0, Math.round((clickTime - lead) * 100) / 100);
+}
+
+/** The real click time an event refers to (first target if present, else its timestamp). */
+function getEventClickTime(ev: ClickEvent): number {
+  return ev.targets && ev.targets.length > 0 ? ev.targets[0].timestamp : ev.timestamp;
+}
+
+/**
  * Calculates Euclidean distance between two 2D points (normalized 0..1).
  */
 export function getPointsDistance(x1: number, y1: number, x2: number, y2: number): number {
@@ -209,8 +226,10 @@ export function clusterNearbyClicks(
     const firstTarget = group[0];
     const lastTarget = group[group.length - 1];
 
+    // Match by real click time: already-clustered events start earlier (lead-in)
+    // than the click they belong to, so their timestamp alone does not match.
     const matchedOriginal = clicks.find(
-      (c) => Math.abs(c.timestamp - firstTarget.timestamp) < 0.15
+      (c) => Math.abs(getEventClickTime(c) - firstTarget.timestamp) < 0.15
     ) || clicks[0];
 
     const zoomScale = matchedOriginal?.zoom || defaultZoom;
@@ -223,7 +242,8 @@ export function clusterNearbyClicks(
         ? Math.min(4.5, Math.max(1.0, Math.round((spanBetweenFirstAndLast + baseHoldAfterLast) * 10) / 10))
         : (matchedOriginal?.holdDuration ?? 1.4);
 
-    const startTime = Math.round(firstTarget.timestamp * 100) / 100;
+    // Start zooming before the first click so the camera has arrived when it happens.
+    const startTime = getLeadInStartTime(firstTarget.timestamp, actualInDur);
     const endTime = startTime + actualInDur + totalHold + actualOutDur;
 
     let eventTrail: CursorPoint[] | undefined;
@@ -263,7 +283,9 @@ export function clusterNearbyClicks(
       enabled: matchedOriginal ? (matchedOriginal.enabled ?? true) : true,
       framingStyle: matchedOriginal?.framingStyle,
       screenAnglePreset: matchedOriginal?.screenAnglePreset,
-      targets: group.length > 1 ? group : undefined,
+      // Always keep the real click time(s): ripples fire at the click, and
+      // re-clustering stays idempotent instead of shifting the lead-in again.
+      targets: group,
       cursorTrail: eventTrail && eventTrail.length > 0 ? eventTrail : undefined,
     });
   }
@@ -282,10 +304,12 @@ export function ungroupClickEvent(event: ClickEvent): ClickEvent[] {
   const defaultIn = event.zoomInDuration ?? 0.8;
   const defaultOut = event.zoomOutDuration ?? 0.8;
   const defaultHold = 1.4;
+  // Reuse the group's own lead-in (0 for manually placed keyframes)
+  const lead = Math.max(0, event.targets[0].timestamp - event.timestamp);
 
   return event.targets.map((tgt, idx) => ({
     id: `${event.id}-part-${idx}-${Math.round(tgt.timestamp * 100)}`,
-    timestamp: Math.round(tgt.timestamp * 100) / 100,
+    timestamp: Math.max(0, Math.round((tgt.timestamp - lead) * 100) / 100),
     x: tgt.x,
     y: tgt.y,
     zoom: event.zoom || 2.0,
@@ -296,7 +320,7 @@ export function ungroupClickEvent(event: ClickEvent): ClickEvent[] {
     enabled: event.enabled ?? true,
     framingStyle: event.framingStyle,
     screenAnglePreset: event.screenAnglePreset,
-    targets: undefined,
+    targets: [tgt],
   }));
 }
 
@@ -339,7 +363,9 @@ export function groupClickEvents(
   const span = last.timestamp - first.timestamp;
   const holdDuration = Math.min(6.0, Math.max(1.2, Math.round((span + 1.2) * 10) / 10));
 
-  const startTime = Math.round(first.timestamp * 100) / 100;
+  // Keep the earliest member start so a recorded-click lead-in is preserved,
+  // while manually placed keyframes (no lead-in) keep their exact start.
+  const startTime = Math.round(Math.min(first.timestamp, firstEv.timestamp) * 100) / 100;
   const endTime = startTime + inDur + holdDuration + outDur;
 
   let eventTrail: CursorPoint[] | undefined;

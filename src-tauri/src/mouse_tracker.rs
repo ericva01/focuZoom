@@ -116,7 +116,7 @@ mod win {
 #[tauri::command]
 pub fn start_mouse_tracking() {
     let t = tracker();
-    t.tracking.store(true, Ordering::SeqCst);
+    // Reset the session data first so a restart re-zeroes the clock and buffers.
     if let Ok(mut start) = t.start_time.lock() {
         *start = Some(Instant::now());
     }
@@ -125,6 +125,13 @@ pub fn start_mouse_tracking() {
     }
     if let Ok(mut trail) = t.trail.lock() {
         trail.clear();
+    }
+
+    // Only spawn a polling thread if none is running. A second start call used to
+    // spawn a second thread, recording every cursor sample and click twice.
+    let already_tracking = t.tracking.swap(true, Ordering::SeqCst);
+    if already_tracking {
+        return;
     }
 
     #[cfg(target_os = "windows")]
@@ -147,6 +154,15 @@ pub fn start_mouse_tracking() {
                     .ok()
                     .and_then(|st| st.map(|s| s.elapsed().as_secs_f64()))
                     .unwrap_or(0.0);
+
+                // A quick stop -> start re-zeroes the clock while this thread keeps running;
+                // reset local timing so sampling and click debounce do not stall.
+                if elapsed < last_sample_time || elapsed < last_click_time {
+                    last_sample_time = 0.0;
+                    last_click_time = 0.0;
+                    last_pos = (-1, -1);
+                    was_down = false;
+                }
 
                 let mut pt = win::POINT { x: 0, y: 0 };
 

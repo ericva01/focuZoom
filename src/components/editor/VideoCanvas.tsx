@@ -452,7 +452,8 @@ function VideoCanvasBase({
           </div>
         )}
 
-        {/* Live 3D Camera Zoom Indicator HUD Badge */}
+        {/* Live 3D Camera Zoom Indicator HUD Badge (opt-in via config.showZoomBadge) */}
+        {config.showZoomBadge === true && (
         <div className="absolute bottom-4 left-4 z-20 pointer-events-none flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/75 border border-white/15 text-xs shadow-lg backdrop-blur-xl text-white">
           <Cuboid className={`w-3.5 h-3.5 ${cameraState.isZoomed ? "text-select animate-pulse" : "text-slate-400"}`} />
           <span className="text-[10px] text-slate-300 tabular-nums font-bold hidden sm:inline">
@@ -467,6 +468,7 @@ function VideoCanvasBase({
             </span>
           )}
         </div>
+        )}
 
         {/* Coordinate Crosshair Tracker during Add Mode */}
         {isAddMode && hoverCoords && (

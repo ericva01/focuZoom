@@ -11,7 +11,7 @@ import { useVideoPlayback } from "@/hooks/useVideoPlayback";
 import { useScreenRecorder } from "@/hooks/useScreenRecorder";
 import { generateSampleScreenRecording } from "@/utils/sampleVideoGenerator";
 import { clusterNearbyClicks, ungroupClickEvent, groupClickEvents, mergeOverlappingEvents } from "@/utils/clickClusterer";
-import { generateSmartAutoEffects, generateAutoEffects } from "@/utils/autoEffectGenerator";
+import { generateSmartAutoEffects } from "@/utils/autoEffectGenerator";
 import { CreateVideoModal } from "@/components/editor/CreateVideoModal";
 import { AlertCircle, ChevronLeft, ChevronRight,
   X,
@@ -111,7 +111,7 @@ export default function EditorPage() {
     cursorStyle: "macos-arrow",
     cursorColor: "#F26A21",
     cursorSize: 22,
-    showRipple: true,
+    showRipple: false,
     rippleColor: "#F26A21",
 
     aspectRatio: "16:9",
@@ -313,23 +313,6 @@ export default function EditorPage() {
 
         setAutoEffectToast(`✨ Auto Effect: ${smartEvents.length} dynamic 3D zoom keyframes generated!`);
         setTimeout(() => setAutoEffectToast(null), 5000);
-
-        // Try AI-enhanced choreography if user has connected an AI API key
-        generateAutoEffects({
-          duration: recDuration,
-          cursorTrail: recMeta.cursorTrail,
-          recordedClicks: recEvents,
-          defaultZoomScale: config.defaultZoomScale,
-          tryAi: true,
-        })
-          .then((res) => {
-            if (res.isAiGenerated && res.events && res.events.length > 0) {
-              setEvents(res.events);
-              setAutoEffectToast(res.message);
-              setTimeout(() => setAutoEffectToast(null), 6000);
-            }
-          })
-          .catch(() => {});
       } else if (recEvents && recEvents.length > 0) {
         setEvents(clusterNearbyClicks(recEvents, 0.8, config.defaultZoomScale, recMeta.cursorTrail));
       } else {
@@ -1188,6 +1171,22 @@ export default function EditorPage() {
       const updatedList = prev.map((e) => {
         if (e.id !== id) return e;
         const updated = { ...e, ...updates };
+        // Moving a keyframe (timestamp only, not a trim) carries its click times along,
+        // so ripples and the recorded-click lead-in stay aligned with the zoom.
+        if (
+          updates.timestamp !== undefined &&
+          updates.holdDuration === undefined &&
+          updated.targets &&
+          updated.targets.length > 0
+        ) {
+          const dt = updates.timestamp - e.timestamp;
+          if (dt !== 0) {
+            updated.targets = updated.targets.map((tgt) => ({
+              ...tgt,
+              timestamp: Math.max(0, Math.round((tgt.timestamp + dt) * 100) / 100),
+            }));
+          }
+        }
         if (updates.x !== undefined || updates.y !== undefined) {
           const newX = updates.x !== undefined ? updates.x : e.x;
           const newY = updates.y !== undefined ? updates.y : e.y;
