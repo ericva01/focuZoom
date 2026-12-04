@@ -53,7 +53,7 @@ export function springEase(t: number): number {
 export function applyEasing(t: number, type: EasingType): number {
   switch (type) {
     case "cubic-out":
-      return cubicEaseInOut(t);
+      return cubicEaseOut(t);
     case "spring":
       return springEase(t);
     case "smooth-step":

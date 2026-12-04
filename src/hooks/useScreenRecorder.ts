@@ -102,6 +102,10 @@ export function useScreenRecorder({
   }, [hideDeviceCursor]);
 
   const startTimeRef = useRef<number>(0);
+  // Wall-clock moment the user stopped; used for duration fallbacks only
+  const stopTimeRef = useRef<number>(0);
+  // Guards against onRecordingStarted running twice (fallback + onstart)
+  const hasStartedRef = useRef<boolean>(false);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const recordedClicksRef = useRef<ClickEvent[]>([]);
   const recordedTrailRef = useRef<CursorPoint[]>([]);
@@ -202,6 +206,9 @@ export function useScreenRecorder({
 
   // Stop recording handler
   const stopRecording = useCallback(async () => {
+    // Capture the stop moment before any async teardown (webcam flush, native call, metadata load)
+    stopTimeRef.current = performance.now();
+    hasStartedRef.current = false;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -314,26 +321,22 @@ export function useScreenRecorder({
         tempVideo.preload = "metadata";
 
         tempVideo.onloadedmetadata = () => {
-          const elapsedSec = (performance.now() - startTimeRef.current) / 1000;
+          // Elapsed time up to the moment the user pressed stop (not after teardown latency)
+          const elapsedSec = (stopTimeRef.current - startTimeRef.current) / 1000;
 
           // Chromium WebM duration resolution: seeking to end resolves actual encoded media duration
           const resolveDurationAndImport = (actualDuration: number) => {
             const finalDuration = Math.max(0.5, actualDuration);
-            const timeScale = elapsedSec > 0.5 ? finalDuration / elapsedSec : 1.0;
 
-            // Align all recorded clicks and cursor points to the exact encoded video timeline
+            // WebM frame timestamps and our click/trail timestamps are both wall-clock seconds
+            // since recording start, so they already line up 1:1. (Scaling them by
+            // duration / elapsed used to drift events whenever stopping took a while.)
             const fullTrail = recordedTrailRef.current
-              .map((p) => ({
-                ...p,
-                timestamp: Math.round(p.timestamp * timeScale * 100) / 100,
-              }))
+              .filter((p) => p.timestamp <= finalDuration)
               .sort((a, b) => a.timestamp - b.timestamp);
 
             const sortedClicks = recordedClicksRef.current
-              .map((c) => ({
-                ...c,
-                timestamp: Math.round(c.timestamp * timeScale * 100) / 100,
-              }))
+              .filter((c) => c.timestamp <= finalDuration)
               .sort((a, b) => a.timestamp - b.timestamp);
 
             const clusteredClicks = clusterNearbyClicks(
@@ -393,7 +396,7 @@ export function useScreenRecorder({
 
         tempVideo.onerror = () => {
           // Fallback if metadata event is delayed
-          const elapsedSec = (performance.now() - startTimeRef.current) / 1000;
+          const elapsedSec = (stopTimeRef.current - startTimeRef.current) / 1000;
           const fullTrail = [...recordedTrailRef.current].sort(
             (a, b) => a.timestamp - b.timestamp
           );
@@ -456,6 +459,10 @@ export function useScreenRecorder({
     recordedClicksRef.current = [];
     recordedTrailRef.current = [];
     chunksRef.current = [];
+    // Reset per-recording timing so a previous session's start time is never reused
+    startTimeRef.current = 0;
+    stopTimeRef.current = 0;
+    hasStartedRef.current = false;
     setClickCount(0);
     setRecordingDuration(0);
 
@@ -662,6 +669,10 @@ export function useScreenRecorder({
 
       // Synchronize recording start timestamp strictly with video frame 0
       const onRecordingStarted = () => {
+        // Run once per recording: previously this fired both synchronously and from
+        // recorder.onstart, resetting the clock and starting two native tracker threads.
+        if (hasStartedRef.current) return;
+        hasStartedRef.current = true;
         const startTime = performance.now();
         startTimeRef.current = startTime;
         setIsRecording(true);
@@ -683,9 +694,12 @@ export function useScreenRecorder({
 
       // Begin recording in 500ms time slices
       recorder.start(500);
-      if (!startTimeRef.current) {
-        onRecordingStarted();
-      }
+      // Safety net in case a browser never dispatches "start"
+      setTimeout(() => {
+        if (mediaRecorderRef.current === recorder && recorder.state === "recording") {
+          onRecordingStarted();
+        }
+      }, 400);
       return true;
     } catch (err: unknown) {
       if (err instanceof Error && err.name !== "NotAllowedError") {

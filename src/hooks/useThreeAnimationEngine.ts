@@ -979,7 +979,7 @@ export function useThreeAnimationEngine(
     }
 
     // 6. 3D Animated Halo Ring on Click Events
-    const haloGeo = new THREE.RingGeometry(0.01, 0.08, 48);
+    const haloGeo = new THREE.RingGeometry(0.035, 0.05, 48);
     const haloColor = new THREE.Color(config.rippleColor || "#fb7185");
     const haloMat = new THREE.MeshBasicMaterial({
       color: haloColor,
@@ -1282,8 +1282,12 @@ export function useThreeAnimationEngine(
         smoothStateRef.current.velLookX = 0;
         smoothStateRef.current.velLookY = 0;
       } else {
-        // Highly responsive critically damped follower with gentle cinematic deceleration
-        const camSmoothTime = zoomProgress > 0.05 ? 0.32 : 0.38;
+        // The keyframe curve is already eased, so the spring only filters jitter.
+        // A SmoothDamp lags a moving target by roughly its smoothTime, so keep these short:
+        // dolly (Z) follows the eased zoom almost exactly; pan gets slightly more damping
+        // to soften raw cursor-trail motion.
+        const camSmoothTime = zoomProgress > 0.05 ? 0.12 : 0.16;
+        const dollySmoothTime = 0.06;
         const velXObj = { current: smoothStateRef.current.velCamX };
         const velYObj = { current: smoothStateRef.current.velCamY };
         const velZObj = { current: smoothStateRef.current.velCamZ };
@@ -1308,7 +1312,7 @@ export function useThreeAnimationEngine(
           smoothStateRef.current.camZ,
           targetZ,
           velZObj,
-          camSmoothTime,
+          dollySmoothTime,
           dt
         );
         smoothStateRef.current.lookAtX = smoothDamp(
@@ -1497,9 +1501,13 @@ export function useThreeAnimationEngine(
       let activeDelta = 999;
 
       // Check all events and their sequential targets for active clicks
-      for (const ev of events) {
+      for (const ev of eventsRef.current) {
+        if (!ev.enabled) continue;
+        // When real click times are stored in targets, ev.timestamp is the zoom start
+        // (lead-in before the click), so only ripple at the actual clicks.
+        const hasTargets = Boolean(ev.targets && ev.targets.length > 0);
         const delta = effectiveTime - ev.timestamp;
-        if (delta >= 0 && delta < haloDuration && delta < activeDelta) {
+        if (!hasTargets && delta >= 0 && delta < haloDuration && delta < activeDelta) {
           activeDelta = delta;
           activeHaloTarget = ev;
         }
@@ -1523,8 +1531,9 @@ export function useThreeAnimationEngine(
 
         haloMesh.visible = true;
         haloMesh.position.set(hX, hY, 0.015);
-        haloMesh.scale.set(1 + prog * 4.5, 1 + prog * 4.5, 1);
-        haloMat.opacity = fade * 0.85;
+        // Modest ring: grows to ~2.2x (was 5.5x, which covered ~40% of a zoomed frame)
+        haloMesh.scale.set(1 + prog * 1.2, 1 + prog * 1.2, 1);
+        haloMat.opacity = fade * 0.6;
       } else {
         haloMesh.visible = false;
       }

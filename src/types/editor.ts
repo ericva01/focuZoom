@@ -104,6 +104,8 @@ export interface CanvasConfig {
   cursorColor: string;
   cursorSize: number;
   showRipple: boolean;
+  /** Show the "3D Studio · x.xx Dolly" status badge over the preview (off by default) */
+  showZoomBadge?: boolean;
   rippleColor: string;
 
   // General Playback & Canvas

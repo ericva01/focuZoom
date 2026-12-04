@@ -1,6 +1,5 @@
 import { ClickEvent, CursorPoint } from "@/types/editor";
 import { clusterNearbyClicks } from "@/utils/clickClusterer";
-import { aiAgentService } from "@/lib/aiAgentService";
 
 export interface AutoEffectOptions {
   defaultZoomScale?: number;
@@ -148,107 +147,43 @@ export function generateSmartAutoEffects({
     });
   }
 
-  // If user had 1 or 2 sparse real clicks, merge them in cleanly
-  if (recordedClicks && recordedClicks.length > 0) {
-    for (const realClick of recordedClicks) {
-      const isDuplicate = generatedEvents.some(
-        (ev) => Math.abs(ev.timestamp - realClick.timestamp) < 2.0
-      );
-      if (!isDuplicate) {
-        generatedEvents.push({
-          ...realClick,
-          zoom: realClick.zoom || defaultZoomScale,
-          zoomInDuration: realClick.zoomInDuration || zoomIn,
-          holdDuration: realClick.holdDuration || hold,
-          zoomOutDuration: realClick.zoomOutDuration || zoomOut,
-        });
-      }
+  // Full on-screen span of a zoom (in + hold + out), plus a small gap
+  const spanOf = (ev: ClickEvent) =>
+    (ev.zoomInDuration ?? zoomIn) + (ev.holdDuration ?? hold) + (ev.zoomOutDuration ?? zoomOut);
+  const overlaps = (a: ClickEvent, b: ClickEvent) =>
+    a.timestamp < b.timestamp + spanOf(b) + 0.15 && b.timestamp < a.timestamp + spanOf(a) + 0.15;
+
+  // Real recorded clicks take priority; synthetic zooms only fill the gaps between them.
+  // (Previously anything >= 2s apart was kept, but each zoom lasts ~3.3s, so they overlapped.)
+  const accepted: ClickEvent[] = (recordedClicks || []).map((realClick) => ({
+    ...realClick,
+    zoom: realClick.zoom || defaultZoomScale,
+    zoomInDuration: realClick.zoomInDuration || zoomIn,
+    holdDuration: realClick.holdDuration || hold,
+    zoomOutDuration: realClick.zoomOutDuration || zoomOut,
+  }));
+
+  for (const ev of generatedEvents) {
+    if (!accepted.some((a) => overlaps(a, ev))) {
+      accepted.push(ev);
     }
   }
 
-  // Sort chronologically and deduplicate overlapping events
-  generatedEvents.sort((a, b) => a.timestamp - b.timestamp);
-  return generatedEvents;
+  accepted.sort((a, b) => a.timestamp - b.timestamp);
+  return accepted;
 }
 
 /**
- * High-level auto effect handler.
- * If user has configured an AI API key (Gemini / OpenAI), it can utilize
- * AI to generate content-aware zooms; otherwise or on fallback, it applies
- * the smart choreography engine.
+ * High-level auto effect handler: runs the local smart choreography engine.
+ *
+ * Note: this used to send a prompt to the configured AI provider, wait up to 4.5s,
+ * ignore the reply and return the same local result labelled "AI". That replaced the
+ * timeline while the user might already be editing it, so the round-trip was removed.
+ * `tryAi` is accepted for API compatibility and currently ignored.
  */
 export async function generateAutoEffects(
   options: AutoEffectOptions
 ): Promise<AutoEffectResult> {
-  const config = aiAgentService.getConfig();
-  const hasKey = Boolean(config.apiKey?.trim()) || config.provider === "ollama";
-
-  // If AI key is configured and tryAi is requested, attempt AI-directed zoom choreography
-  if (hasKey && options.tryAi) {
-    try {
-      const count = Math.max(2, Math.min(8, Math.floor(options.duration / 7) || 3));
-      const prompt = `Please automatically generate ${count} dynamic 3D camera zoom keyframes spaced intelligently across a screen recording of duration ${options.duration.toFixed(1)} seconds. Return dynamic focal points covering the center stage, key toolbars, and inspection details with smooth cubic-out easing.`;
-
-      const aiResponse = await Promise.race([
-        aiAgentService.sendMessage({
-          userPrompt: prompt,
-          history: [],
-          state: {
-            projectName: "Screen Recording",
-            duration: options.duration,
-            currentTime: 0,
-            aspectRatio: "16:9",
-            renderMode: "3d-cinematic",
-            screenAnglePreset: "studio-front",
-            backgroundPreset: "mesh-purple",
-            keyframeCount: 0,
-            keyframes: [],
-            clipsCount: 1,
-            clips: [
-              {
-                id: "clip-1",
-                name: "Recording",
-                start: 0,
-                end: options.duration,
-                duration: options.duration,
-                speed: 1.0,
-              },
-            ],
-            colorAdjustments: {
-              brightness: 1,
-              contrast: 1,
-              saturation: 1,
-              temperature: 0,
-              tint: 0,
-            },
-            webcamEnabled: false,
-          },
-          onExecuteAction: async (action) => {
-            if (action.action === "auto_generate_zooms") {
-              return { success: true };
-            }
-            return { success: true };
-          },
-        }),
-        new Promise<null>((_, reject) => setTimeout(() => reject(new Error("AI timeout")), 4500)),
-      ]);
-
-      if (aiResponse) {
-        // Fall back to smart generator with AI confirmation
-        const smartEvents = generateSmartAutoEffects(options);
-        return {
-          events: smartEvents,
-          isAiGenerated: true,
-          count: smartEvents.length,
-          message: `✨ AI Auto-Effects: ${smartEvents.length} dynamic 3D zoom keyframes generated via ${config.provider.toUpperCase()}!`,
-        };
-      }
-    } catch {
-      // Fallback seamlessly to smart generator
-    }
-  }
-
-  // Fast local smart generator
   const events = generateSmartAutoEffects(options);
   return {
     events,
