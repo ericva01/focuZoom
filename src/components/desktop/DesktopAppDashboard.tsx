@@ -26,7 +26,6 @@ import {
   ArrowRight,
   LogIn,
   RefreshCw,
-  Sparkles,
   Download,
   Terminal,
   Copy,
@@ -36,6 +35,7 @@ import {
   Server,
   Zap,
 } from "lucide-react";
+import { TbDeviceDesktop, TbRobot } from "react-icons/tb";
 import { getSavedProjects, deleteProject, saveProject, SavedProject } from "@/utils/projectStorage";
 import { SignInButton, Show, UserButton, ClerkLoaded, ClerkLoading, ClerkFailed } from "@clerk/react";
 import { AspectRatio } from "@/types/editor";
@@ -441,7 +441,7 @@ export function DesktopAppDashboard() {
               }`}
             >
               <div className="flex items-center gap-3">
-                <Sparkles className={`w-4 h-4 ${activeTab === "ai" ? "text-select" : isLight ? "text-slate-500" : "text-slate-400"}`} />
+                <TbRobot className={`w-4 h-4 ${activeTab === "ai" ? "text-select" : isLight ? "text-slate-500" : "text-slate-400"}`} />
                 <span>AI Agent & MCP</span>
               </div>
               <span className="text-[10px] tabular-nums px-1.5 py-0.5 rounded bg-select/15 text-select border border-select/25 font-bold">
@@ -727,7 +727,7 @@ export function DesktopAppDashboard() {
                   }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-select to-amber-500 text-white flex items-center justify-center flex-shrink-0 group-hover:scale-105 shadow-sm transition-all">
-                    <Sparkles className="w-5 h-5" />
+                    <TbRobot className="w-5 h-5" />
                   </div>
                   <div>
                     <div className="flex items-center gap-1.5">
@@ -1235,7 +1235,7 @@ export function DesktopAppDashboard() {
                 <div className="flex items-center justify-between gap-4 flex-wrap">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-select/10 text-select border border-select/30 flex items-center justify-center shadow-xs">
-                      <Sparkles className="w-5 h-5" />
+                      <TbDeviceDesktop className="w-5 h-5" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
@@ -1341,7 +1341,7 @@ export function DesktopAppDashboard() {
                     onClick={() => router.push("/editor")}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-select hover:bg-select text-onselect text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <TbRobot className="w-3.5 h-3.5" />
                     <span>Launch Studio with AI</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>

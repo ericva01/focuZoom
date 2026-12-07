@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from "react";
 import {
-  Sparkles,
   Send,
   Settings,
   Bot,
@@ -17,11 +16,11 @@ import {
   Layers,
   ArrowRight,
   Loader2,
-  Wand2,
   Zap,
   Smartphone,
   Clapperboard,
 } from "lucide-react";
+import { TbPalette, TbRobot } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { aiAgentService } from "@/lib/aiAgentService";
 import {
@@ -132,7 +131,7 @@ export function AiAgentPanel({
     },
     {
       label: "Vivid Color Grade",
-      icon: Sparkles,
+      icon: TbPalette,
       prompt: "Apply a vibrant color grade: boost contrast to 1.15, saturation to 1.25, and add a subtle warm amber temperature (+0.15).",
     },
   ];
@@ -144,7 +143,7 @@ export function AiAgentPanel({
       <div className="px-4 py-3 border-b border-slate-200 dark:border-white/[0.08] flex items-center justify-between bg-white/50 dark:bg-white/[0.02]">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-select to-amber-500 flex items-center justify-center text-white shadow-md shadow-select/20">
-            <Sparkles className="w-4 h-4" />
+            <TbRobot className="w-4 h-4" />
           </div>
           <div>
             <div className="flex items-center gap-2">

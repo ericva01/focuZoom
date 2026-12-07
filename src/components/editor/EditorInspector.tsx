@@ -29,9 +29,9 @@ import {
   Redo2,
   Circle,
   Video,
-  Sparkles,
   Key,
 } from "lucide-react";
+import { TbVideoPlus, TbZoomScan } from "react-icons/tb";
 import { AiAgentPanel } from "./AiAgentPanel";
 import { EditorStateSnapshot, EditorActionPayload } from "@/types/aiAgent";
 import {
@@ -1384,7 +1384,7 @@ function EditorInspectorBase({
                       size="sm"
                       className="w-full"
                       onClick={onOpenCreateModal}
-                      leftIcon={<Sparkles className="w-3.5 h-3.5 text-select" />}
+                      leftIcon={<TbVideoPlus className="w-3.5 h-3.5 text-select" />}
                     >
                       Create Options (Auto FX / AI Key)
                     </Button>
@@ -1400,7 +1400,7 @@ function EditorInspectorBase({
                           className="w-3.5 h-3.5 rounded border-slate-300 dark:border-white/20 text-select focus:ring-select"
                         />
                         <span className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                          <Sparkles className="w-3 h-3 text-select" /> Auto 3D Zooms
+                          <TbZoomScan className="w-3 h-3 text-select" /> Auto 3D Zooms
                         </span>
                       </label>
                     )}

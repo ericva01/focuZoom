@@ -15,8 +15,8 @@ import { generateSmartAutoEffects } from "@/utils/autoEffectGenerator";
 import { CreateVideoModal } from "@/components/editor/CreateVideoModal";
 import { AlertCircle, ChevronLeft, ChevronRight,
   X,
-  Sparkles,
 } from "lucide-react";
+import { TbZoomScan } from "react-icons/tb";
 import {
   AspectRatio,
   CanvasConfig,
@@ -311,7 +311,7 @@ export default function EditorPage() {
           framingStyle: "focus-click",
         }));
 
-        setAutoEffectToast(`✨ Auto Effect: ${smartEvents.length} dynamic 3D zoom keyframes generated!`);
+        setAutoEffectToast(`Auto Effect: ${smartEvents.length} dynamic 3D zoom keyframes generated!`);
         setTimeout(() => setAutoEffectToast(null), 5000);
       } else if (recEvents && recEvents.length > 0) {
         setEvents(clusterNearbyClicks(recEvents, 0.8, config.defaultZoomScale, recMeta.cursorTrail));
@@ -2104,7 +2104,7 @@ export default function EditorPage() {
       {/* Auto Effect Feedback Toast Banner */}
       {autoEffectToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-slate-900/95 dark:bg-[#1C2733]/95 border border-select/60 text-white font-semibold text-xs shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-3 duration-300">
-          <Sparkles className="w-4 h-4 text-select animate-pulse" />
+          <TbZoomScan className="w-4 h-4 text-select animate-pulse" />
           <span>{autoEffectToast}</span>
         </div>
       )}

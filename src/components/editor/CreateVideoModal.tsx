@@ -4,7 +4,6 @@ import { useState, useEffect, useRef } from "react";
 import {
   X,
   Video,
-  Sparkles,
   Key,
   Monitor,
   Smartphone,
@@ -14,13 +13,13 @@ import {
   Plus,
   CheckCircle2,
   ExternalLink,
-  Wand2,
   Zap,
   Check,
   AlertCircle,
   Loader2,
   Sliders,
 } from "lucide-react";
+import { TbThumbUp, TbVideoPlus } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { AspectRatio } from "@/types/editor";
 import { aiAgentService } from "@/lib/aiAgentService";
@@ -139,7 +138,7 @@ export function CreateVideoModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.02]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-select/10 border border-select/25 flex items-center justify-center text-select shadow-xs">
-              <Sparkles className="w-5 h-5 text-select" />
+              <TbVideoPlus className="w-5 h-5 text-select" />
             </div>
             <div>
               <h2 id="create-video-title" className="text-base font-bold text-slate-900 dark:text-white">
@@ -174,7 +173,7 @@ export function CreateVideoModal({
                       Record Screen + Auto Effect
                     </h3>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-select text-onselect">
-                      <Wand2 className="w-3 h-3" /> Recommended
+                      <TbThumbUp className="w-3 h-3" /> Recommended
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">

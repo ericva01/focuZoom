@@ -719,25 +719,33 @@ function MultiTrackTimelineBase({
         </div>
 
         {/* Center: Monospace Accurate Timecode Counter & Transport */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {/* Step Back */}
           <button
             type="button"
             onClick={() => onStepFrames(-1)}
             title="Step Back 1 Frame (Arrow Left)"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/[0.08]"
+            aria-label="Step back one frame"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-select/50"
           >
-            <SkipBack className="w-3.5 h-3.5" />
+            <SkipBack className="w-3.5 h-3.5 fill-current" />
           </button>
 
-          {/* Play / Pause Primary Button */}
+          {/* Play / Pause Primary Button: accent fill with its paired contrast color,
+              so the icon stays readable in both dark (light accent) and light themes */}
           <button
             type="button"
             onClick={onTogglePlay}
             title={isPlaying ? "Pause (Space)" : "Play (Space)"}
-            className="w-8 h-8 rounded-xl bg-gradient-to-b from-select to-select hover:from-select hover:to-select text-white flex items-center justify-center shadow-[0_0_15px_rgba(242,106,33,0.4)] transition-transform active:scale-95"
+            aria-label={isPlaying ? "Pause" : "Play"}
+            aria-pressed={isPlaying}
+            className="w-9 h-9 rounded-full bg-select text-onselect flex items-center justify-center shadow-[0_2px_10px_rgba(0,0,0,0.35)] ring-1 ring-black/10 dark:ring-white/20 hover:scale-105 hover:brightness-105 active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-select/60 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#0b1016]"
           >
-            {isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white ml-0.5" />}
+            {isPlaying ? (
+              <Pause className="w-4 h-4 fill-current stroke-current" />
+            ) : (
+              <Play className="w-4 h-4 fill-current stroke-current translate-x-[1px]" />
+            )}
           </button>
 
           {/* Step Forward */}
@@ -745,9 +753,10 @@ function MultiTrackTimelineBase({
             type="button"
             onClick={() => onStepFrames(1)}
             title="Step Forward 1 Frame (Arrow Right)"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:text-white dark:hover:bg-white/[0.08]"
+            aria-label="Step forward one frame"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.08] transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-select/50"
           >
-            <SkipForward className="w-3.5 h-3.5" />
+            <SkipForward className="w-3.5 h-3.5 fill-current" />
           </button>
 
 

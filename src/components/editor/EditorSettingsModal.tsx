@@ -15,8 +15,8 @@ import {
   Cloud,
   MousePointer,
   Settings,
-  Sparkles,
 } from "lucide-react";
+import { TbRobot } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { getStorageUsage } from "@/utils/indexedDBStorage";
 import { googleDriveService } from "@/lib/googleDriveService";
@@ -343,7 +343,7 @@ export function EditorSettingsModal({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-select to-amber-500 flex items-center justify-center text-white shadow-sm">
-                  <Sparkles className="w-4 h-4" />
+                  <TbRobot className="w-4 h-4" />
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">

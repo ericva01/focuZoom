@@ -5,7 +5,6 @@ import {
   X,
   Key,
   Cpu,
-  Sparkles,
   Server,
   Terminal,
   Copy,
@@ -21,6 +20,7 @@ import {
   RefreshCw,
   Zap,
 } from "lucide-react";
+import { TbPlugConnected, TbRobot } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { aiAgentService, DEFAULT_AI_CONFIG } from "@/lib/aiAgentService";
 import { agentLocalBridge } from "@/lib/agentLocalBridge";
@@ -167,7 +167,7 @@ export function AiAgentSettingsModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-select to-amber-500 flex items-center justify-center text-white shadow-lg shadow-select/25">
-              <Sparkles className="w-5 h-5" />
+              <TbRobot className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base font-bold flex items-center gap-2">
@@ -601,7 +601,7 @@ export function AiAgentSettingsModal({
                   <div className="flex items-center justify-between">
                     <div>
                       <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                        <TbPlugConnected className="w-3.5 h-3.5 text-purple-400" />
                         Claude Desktop MCP Integration
                       </h4>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
