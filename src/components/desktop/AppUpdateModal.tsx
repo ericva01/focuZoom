@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, ExternalLink, Sparkles, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
+import { TbRocket } from "react-icons/tb";
 import { AppReleaseInfo } from "@/hooks/useAppUpdater";
 import { desktopBridge } from "@/lib/desktopBridge";
 
@@ -36,7 +37,7 @@ export function AppUpdateModal({
         <div className="relative p-6 border-b border-slate-200 dark:border-white/10 bg-gradient-to-r from-select/10 to-transparent">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-select text-onselect flex items-center justify-center shadow-lg shadow-select/30 flex-shrink-0">
-              <Sparkles className="w-5 h-5" />
+              <TbRocket className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">

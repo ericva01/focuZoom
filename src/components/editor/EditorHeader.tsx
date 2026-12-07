@@ -13,10 +13,10 @@ import {
   Video,
   PanelLeftClose,
   PanelLeftOpen,
-  Sparkles,
   Pencil,
   Plus,
 } from "lucide-react";
+import { TbRobot, TbZoomScan } from "react-icons/tb";
 import { AspectRatio } from "@/types/editor";
 import { Button } from "@/components/ui/Button";
 import { isDesktopApp } from "@/lib/desktopBridge";
@@ -193,7 +193,7 @@ function EditorHeaderBase({
             title="Open AI Studio Copilot & Agent Bridge"
             className="group"
             leftIcon={
-              <Sparkles className="w-3.5 h-3.5" />
+              <TbRobot className="w-3.5 h-3.5" />
             }
           >
             <span className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
@@ -240,7 +240,7 @@ function EditorHeaderBase({
                   className="text-[10px] font-bold text-select bg-select/15 px-1 py-0.5 rounded flex items-center gap-0.5"
                   title="Auto 3D Zooms enabled"
                 >
-                  <Sparkles className="w-2.5 h-2.5" /> FX
+                  <TbZoomScan className="w-2.5 h-2.5" /> FX
                 </span>
               )}
             </span>

@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, Sparkles, X } from "lucide-react";
+import { Download, X } from "lucide-react";
+import { TbRocket } from "react-icons/tb";
 import { AppReleaseInfo } from "@/hooks/useAppUpdater";
 
 interface AppUpdateBannerProps {
@@ -30,7 +31,7 @@ export function AppUpdateBanner({
     >
       <div className="flex items-center gap-3 min-w-0">
         <div className="w-8 h-8 rounded-xl bg-select text-onselect flex items-center justify-center flex-shrink-0 shadow-sm shadow-select/40">
-          <Sparkles className="w-4 h-4" />
+          <TbRocket className="w-4 h-4" />
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">

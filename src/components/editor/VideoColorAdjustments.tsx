@@ -3,7 +3,6 @@
 import React, { memo } from "react";
 import {
   SunMedium,
-  Sparkles,
   RotateCcw,
   Sliders,
   Palette,
@@ -16,6 +15,7 @@ import {
   Sunrise,
   Snowflake,
 } from "lucide-react";
+import { TbPalette } from "react-icons/tb";
 import { CanvasConfig } from "@/types/editor";
 
 interface VideoColorAdjustmentsProps {
@@ -148,7 +148,7 @@ export const VideoColorAdjustments = memo(function VideoColorAdjustments({
       {/* 1-Click Quick Presets */}
       <div>
         <div className="text-[10px] font-semibold text-slate-400 mb-1.5 flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-select" />
+          <TbPalette className="w-3 h-3 text-select" />
           <span>Quick 1-Click Presets</span>
         </div>
         <div className="grid grid-cols-3 gap-1.5">

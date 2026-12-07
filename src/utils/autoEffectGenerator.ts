@@ -189,6 +189,6 @@ export async function generateAutoEffects(
     events,
     isAiGenerated: false,
     count: events.length,
-    message: `✨ Auto-Effects Applied: ${events.length} dynamic 3D zoom keyframes generated across recording!`,
+    message: `Auto-Effects Applied: ${events.length} dynamic 3D zoom keyframes generated across recording!`,
   };
 }
