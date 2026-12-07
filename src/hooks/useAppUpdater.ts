@@ -3,7 +3,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { desktopBridge } from "@/lib/desktopBridge";
 
-export const APP_CURRENT_VERSION = "0.2.0";
+// Inlined from package.json by next.config.mjs (env.NEXT_PUBLIC_APP_VERSION). It used to be
+// hard-coded and fell behind (said 0.2.0 while shipping 0.3.0), so every build nagged users
+// to "update" to the version they already had.
+export const APP_CURRENT_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "0.0.0";
 const GITHUB_REPO = "ericva01/focuZoom";
 const DISMISSED_UPDATE_KEY = "fucuflow_dismissed_update_version";
 const LAST_CHECKED_KEY = "fucuflow_last_update_check";
