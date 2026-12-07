@@ -19,7 +19,7 @@ export function ResourcesView() {
 
       <section className={`${container} pt-[72px]`}>
         <h2 className={`${h2} mb-6`}>{copy.shortcutsTitle}</h2>
-        <div className="overflow-x-auto border-t-[1.5px] border-studio-ink pt-5">
+        <div className="site-glass overflow-x-auto px-6 pb-2 pt-5 sm:px-8">
           <table className="w-full min-w-[560px] border-collapse">
             <thead>
               <tr className="text-left font-display text-[15px] text-studio-slate">
@@ -29,7 +29,7 @@ export function ResourcesView() {
             </thead>
             <tbody>
               {shortcuts.map((shortcut) => (
-                <tr key={shortcut.key} className="border-t border-studio-rail align-baseline">
+                <tr key={shortcut.key} className="border-t border-white/[0.12] align-baseline">
                   <th scope="row" className="whitespace-nowrap py-[18px] pr-6 text-left font-display text-[19px] font-medium">
                     {shortcut.key}
                   </th>
@@ -45,9 +45,9 @@ export function ResourcesView() {
 
       <section className={`${container} pt-[104px]`}>
         <h2 className={`${h2} mb-6`}>{copy.guidesTitle}</h2>
-        <ul className="border-b border-t-[1.5px] border-b-studio-line border-t-studio-ink">
+        <ul className="flex flex-col gap-3">
           {guides.map((guide, i) => (
-            <li key={guide.title} className={`flex flex-wrap items-baseline gap-x-8 gap-y-1 py-5 ${i > 0 ? "border-t border-studio-rail" : ""}`}>
+            <li key={guide.title} className="site-glass site-lift !rounded-2xl flex flex-wrap items-baseline gap-x-8 gap-y-1 px-6 py-5">
               <span className="min-w-0 flex-[1_1_280px] font-display text-xl font-medium">{guide.title}</span>
               <span className="min-w-0 flex-[1.6_1_360px] text-studio-body">{guide.desc}</span>
             </li>

@@ -112,7 +112,7 @@ function detectSystem(): System {
   return "win";
 }
 
-const cell = "border-t border-studio-rail py-[18px] pr-6 align-baseline";
+const cell = "border-t border-white/[0.12] py-[18px] pr-6 align-baseline";
 const head = "pb-3 pr-6 text-left font-display text-[15px] font-normal text-studio-slate";
 
 function InstallerTable({ installers, copy }: { installers: Installer[]; copy: DownloadCopy }) {
@@ -171,7 +171,7 @@ function CommandBlock({ installer, copy }: { installer: Installer; copy: Downloa
         <h3 className="font-display text-xl font-medium">{label}</h3>
         <span className="font-display text-[15px] text-studio-slate">{copy.runIn[installer.system]}</span>
       </div>
-      <div className="relative rounded-md bg-studio-ink text-studio-ground">
+      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-[#0F161D]/90 to-[#05080C]/90 text-studio-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_20px_44px_-20px_rgba(0,0,0,0.7)] backdrop-blur-xl">
         <pre className="overflow-x-auto px-5 pb-5 pt-5 pr-28 font-mono text-[14px] leading-[1.7]">
           <code>{command}</code>
         </pre>
@@ -179,13 +179,13 @@ function CommandBlock({ installer, copy }: { installer: Installer; copy: Downloa
           type="button"
           onClick={handleCopy}
           aria-label={`${copy.copy}: ${label}`}
-          className="absolute right-2.5 top-2.5 inline-flex min-h-[40px] items-center gap-2 rounded-md border border-studio-slate px-3 font-display text-[15px] text-studio-ground transition-colors hover:bg-studio-deep"
+          className="absolute right-2.5 top-2.5 inline-flex min-h-[40px] items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3.5 font-display text-[15px] text-studio-ink backdrop-blur-md transition-colors hover:bg-white/[0.08]"
         >
           {state === "copied" ? <Check className="h-4 w-4" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
           <span>{state === "copied" ? copy.copied : copy.copy}</span>
         </button>
       </div>
-      <p role="status" className="text-base text-[#A32B1B]">
+      <p role="status" className="text-base text-[#FF8A75]">
         {state === "failed" ? copy.copyFailed : ""}
       </p>
     </div>
@@ -270,7 +270,7 @@ export function DownloadView() {
       </section>
 
       <section className={`${container} pt-14`}>
-        <div className="border-t-[1.5px] border-studio-ink pt-5">
+        <div className="site-glass overflow-x-auto px-6 pb-2 pt-5 sm:px-8">
           <InstallerTable installers={installersOf(latest)} copy={copy} />
         </div>
         <p className="mt-5 text-base text-studio-slate">{copy.macHint}</p>
@@ -282,7 +282,7 @@ export function DownloadView() {
           <p className={`${body} max-w-[34em]`}>{copy.installLead}</p>
         </div>
 
-        <div className="mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-5 border-t-[1.5px] border-studio-ink pt-5">
+        <div className="site-glass mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-5 px-6 py-5 sm:px-8">
           <div role="group" aria-label={copy.system} className="flex flex-wrap gap-x-1 font-display text-lg">
             {systems.map((item) => (
               <button
@@ -308,7 +308,7 @@ export function DownloadView() {
               id="install-version"
               value={picked.tag_name}
               onChange={(e) => setPickedTag(e.target.value)}
-              className="min-h-[44px] min-w-[200px] rounded-md border border-studio-slate bg-white px-3 font-display text-[17px] text-studio-ink"
+              className="min-h-[44px] min-w-[200px] rounded-full border border-white/[0.12] bg-white/[0.09] px-4 font-display text-[17px] text-studio-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-md"
             >
               {withInstallers.map((release) => (
                 <option key={release.tag_name} value={release.tag_name}>
@@ -338,12 +338,12 @@ export function DownloadView() {
           <h2 className={h2}>{copy.allTitle}</h2>
           <p className={`${body} max-w-[34em]`}>{fill(copy.allLead, { count: sorted.length })}</p>
         </div>
-        <div className="mt-8 border-b-[1.5px] border-studio-ink">
+        <div className="mt-8 flex flex-col gap-3">
           {sorted.map((release) => {
             const installers = installersOf(release);
             const notes = releaseNotes(release.body ?? "");
             return (
-              <details key={`${release.id}-${release.tag_name}`} className="border-t-[1.5px] border-studio-ink">
+              <details key={`${release.id}-${release.tag_name}`} className="site-glass !rounded-2xl px-6 open:bg-white/[0.09]">
                 <summary className="flex min-h-[64px] cursor-pointer flex-wrap items-baseline gap-x-6 gap-y-1 py-5 font-display">
                   <span className="text-2xl font-medium">{release.tag_name}</span>
                   <span className="text-lg text-studio-body">{formatDate(release.published_at)}</span>
@@ -359,7 +359,7 @@ export function DownloadView() {
                   {notes.length > 0 && (
                     <ul className="max-w-[46em] border-b border-studio-rail">
                       {notes.map((note) => (
-                        <li key={note} className="border-t border-studio-rail py-3">
+                        <li key={note} className="border-t border-white/[0.12] py-3">
                           {note}
                         </li>
                       ))}

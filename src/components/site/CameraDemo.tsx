@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import type { StudioStageHandle } from "@/lib/studioStage";
 import { StudioStage } from "@/components/site/StudioStage";
+import { TbClick, TbCube, TbZoomIn } from "react-icons/tb";
 import { useSiteCopy } from "@/components/site/ui";
 
 const DURATION = 12;
@@ -55,18 +56,40 @@ export function CameraDemo({ children }: { children: ReactNode }) {
     <>
       <div className="flex flex-wrap items-center gap-x-12 gap-y-10">
         <div className="min-w-0 flex-[1.1_1_400px]">{children}</div>
-        <div className="min-w-0 flex-[1.5_1_480px]">
-          <StudioStage label={copy.stageLabel} fallback={copy.noGl} onReady={handleReady} />
+        <div className="relative min-w-0 flex-[1.5_1_480px]">
+          <div aria-hidden="true" className="absolute -inset-6 -z-10 rounded-[40px] bg-gradient-to-br from-brand-bright/40 via-transparent to-blue-400/40 blur-2xl" />
+          <span className="site-badge -left-4 top-[18%] hidden sm:inline-flex" aria-hidden="true">
+            <span className="site-badge__icon"><TbClick size={16} /></span>
+            <span className="font-display tabular-nums">0:03</span>
+          </span>
+          <span className="site-badge -right-3 top-[46%] hidden sm:inline-flex [animation-delay:-1.6s]" aria-hidden="true">
+            <span className="site-badge__icon"><TbZoomIn size={16} /></span>
+            <span className="font-display tabular-nums">2.0×</span>
+          </span>
+          <span className="site-badge bottom-[-14px] left-[22%] hidden sm:inline-flex [animation-delay:-3.2s]" aria-hidden="true">
+            <span className="site-badge__icon"><TbCube size={16} /></span>
+            <span className="font-display">3D</span>
+          </span>
+          <div className="site-glass-strong site-glow-border animate-float p-3">
+            <div className="mb-2 flex items-center gap-1.5 px-2 pt-1" aria-hidden="true">
+              <span className="h-3 w-3 rounded-full bg-[#FF5F57]" />
+              <span className="h-3 w-3 rounded-full bg-[#FEBC2E]" />
+              <span className="h-3 w-3 rounded-full bg-[#28C840]" />
+            </div>
+            <div className="overflow-hidden rounded-2xl">
+              <StudioStage label={copy.stageLabel} fallback={copy.noGl} onReady={handleReady} />
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="mt-7 font-display">
+      <div className="site-glass mt-10 p-5 font-display sm:p-6">
         <div className="flex justify-between text-sm tabular-nums text-studio-slate" aria-hidden="true">
           {MARKS.map((m) => (
             <span key={m}>{clock(m * DURATION)}</span>
           ))}
         </div>
-        <div className="studio-ruler relative h-16 border-b border-t-[1.5px] border-b-studio-rail border-t-studio-ink">
+        <div className="studio-ruler relative mt-2 h-16 overflow-hidden">
           {KEYFRAMES.map((k) => (
             <span
               key={k}
@@ -91,7 +114,7 @@ export function CameraDemo({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={toggle}
-            className="min-h-[44px] min-w-[92px] rounded-md border-[1.5px] border-studio-ink px-4 font-medium transition-colors hover:bg-studio-ink hover:text-white"
+            className="min-h-[44px] min-w-[92px] rounded-full bg-gradient-to-b from-brand-bright to-studio-key px-5 font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_22px_-8px_rgba(242,106,33,0.7)] transition-transform hover:-translate-y-0.5"
           >
             {playing ? copy.pause : copy.play}
           </button>
@@ -104,7 +127,7 @@ export function CameraDemo({ children }: { children: ReactNode }) {
                 key={label}
                 type="button"
                 onClick={() => goTo(MARKS[i])}
-                className="min-h-[44px] rounded-md px-3 underline decoration-studio-line underline-offset-[5px] hover:text-studio-keydeep"
+                className="min-h-[44px] rounded-full border border-white/[0.12] bg-white/[0.05] px-4 transition-colors hover:bg-white/[0.1] hover:text-studio-keydeep"
               >
                 {label}
               </button>

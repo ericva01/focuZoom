@@ -6,8 +6,8 @@ import { useSiteCopy, container, h2, body, textLink, GITHUB_URL } from "@/compon
 const CONTACT_EMAIL = "ericva014@gmail.com";
 const labelClass = "font-display text-[17px] font-medium";
 const fieldClass =
-  "min-h-[48px] w-full rounded-md border border-studio-slate bg-white px-3.5 py-2.5 font-serif text-[17px] text-studio-ink";
-const errorClass = "text-base text-[#A32B1B]";
+  "min-h-[48px] w-full rounded-xl border border-white/[0.12] bg-white/[0.07] px-3.5 py-2.5 font-serif text-[17px] text-studio-ink shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] backdrop-blur-md transition-colors focus:bg-white/[0.14]";
+const errorClass = "text-base text-[#FF8A75]";
 
 export function ContactSection() {
   const copy = useSiteCopy().about;
@@ -58,8 +58,8 @@ export function ContactSection() {
       <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
         <h2 className={h2}>{copy.contactTitle}</h2>
         <p className={`${body} max-w-[26em]`}>{copy.contactLead}</p>
-        <dl className="mt-2 border-b border-studio-line">
-          <div className="border-t border-studio-line py-[18px]">
+        <dl className="mt-2 flex flex-col gap-3">
+          <div className="site-glass !rounded-2xl px-5 py-[18px]">
             <dt className="font-display text-xl font-medium">{copy.emailTitle}</dt>
             <dd className={`${body} mt-1`}>
               <a href={`mailto:${CONTACT_EMAIL}`} className={textLink}>
@@ -69,7 +69,7 @@ export function ContactSection() {
               {copy.emailBody}
             </dd>
           </div>
-          <div className="border-t border-studio-line py-[18px]">
+          <div className="site-glass !rounded-2xl px-5 py-[18px]">
             <dt className="font-display text-xl font-medium">{copy.discussTitle}</dt>
             <dd className={`${body} mt-1`}>
               {copy.discussBody}{" "}
@@ -81,7 +81,7 @@ export function ContactSection() {
         </dl>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="flex min-w-0 flex-[1.3_1_440px] flex-col gap-5">
+      <form onSubmit={handleSubmit} noValidate className="site-glass-strong flex min-w-0 flex-[1.3_1_440px] flex-col gap-5 p-6 sm:p-9">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-5">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="contact-name" className={labelClass}>{form.name}</label>
@@ -142,7 +142,7 @@ export function ContactSection() {
           <button
             type="submit"
             disabled={sending}
-            className="min-h-[48px] rounded-md bg-studio-ink px-6 font-display text-lg font-medium text-white transition-colors hover:bg-studio-deep disabled:opacity-60"
+            className="min-h-[48px] rounded-full bg-gradient-to-b from-brand-bright to-studio-key px-7 font-display text-lg font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_12px_30px_-10px_rgba(242,106,33,0.7)] transition-all hover:-translate-y-0.5 disabled:opacity-60"
           >
             {sending ? form.sending : form.send}
           </button>
