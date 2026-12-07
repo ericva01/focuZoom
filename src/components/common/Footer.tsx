@@ -14,8 +14,9 @@ export function Footer() {
   const copy = site.footer;
 
   return (
-    <footer className="border-t-[1.5px] border-studio-ink font-display text-[17px]">
-      <div className={`${container} flex flex-wrap gap-x-[72px] gap-y-10 pb-14 pt-12`}>
+    <footer className="pb-8 font-display text-[17px]">
+      <div className={container}>
+      <div className="site-glass flex flex-wrap gap-x-[72px] gap-y-10 px-7 pb-12 pt-10 sm:px-12">
         <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-3">
           <Logo size="md" />
           <p className="max-w-[24em] font-serif text-base text-studio-slate">{copy.blurb}</p>
@@ -34,6 +35,7 @@ export function Footer() {
           <a href={GITHUB_URL} target="_blank" rel="noreferrer" className={linkClass}>{copy.source}</a>
           <a href={`${GITHUB_URL}/releases`} target="_blank" rel="noreferrer" className={linkClass}>{copy.releases}</a>
         </div>
+      </div>
       </div>
     </footer>
   );

@@ -22,9 +22,9 @@ export function AboutPageView() {
           ))}
           <p className="max-w-[30em] text-[17px] text-studio-slate">{copy.maintainer}</p>
         </div>
-        <dl className="grid min-w-0 flex-[1.2_1_440px] grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] content-start gap-x-12">
+        <dl className="grid min-w-0 flex-[1.2_1_440px] grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] content-start gap-5">
           {copy.principles.map((principle) => (
-            <div key={principle.title} className="border-t border-studio-line pb-7 pt-5">
+            <div key={principle.title} className="site-glass site-lift p-6">
               <dt className="font-display text-xl font-medium">{principle.title}</dt>
               <dd className="mt-1.5 text-studio-body">{principle.body}</dd>
             </div>
@@ -32,9 +32,9 @@ export function AboutPageView() {
         </dl>
       </section>
 
-      <section className="mt-[104px] bg-studio-ink text-studio-ground">
-        <div className={`${container} flex flex-wrap items-center gap-x-[72px] gap-y-8 py-[88px]`}>
-          <div className="flex min-w-0 flex-[1.4_1_420px] flex-col gap-4">
+      <section className={`${container} mt-[104px]`}>
+        <div className="site-glass-dark flex flex-wrap items-center gap-x-[72px] gap-y-8 px-7 py-16 sm:px-14 sm:py-20">
+          <div className="relative flex min-w-0 flex-[1.4_1_420px] flex-col gap-4">
             <h2 className={h2}>{copy.openTitle}</h2>
             <p className="max-w-[34em] text-studio-mist">{copy.openBody}</p>
           </div>
@@ -42,7 +42,7 @@ export function AboutPageView() {
             href={GITHUB_URL}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[48px] items-center rounded-md bg-studio-ground px-6 font-display text-lg font-medium text-studio-ink transition-colors hover:bg-white"
+            className="relative inline-flex min-h-[48px] items-center rounded-full border border-white/[0.12] bg-white/[0.12] px-7 font-display text-lg font-medium text-studio-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_12px_28px_-12px_rgba(242,106,33,0.7)] transition-all hover:-translate-y-0.5 hover:bg-white/[0.16]"
           >
             {copy.viewSource}
           </a>

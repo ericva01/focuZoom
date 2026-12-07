@@ -7,6 +7,7 @@ interface TitleBody { title: string; body: string }
 export interface SiteCopy {
   nav: { features: string; download: string; about: string; resources: string; github: string; openStudio: string; signIn: string; menu: string; main: string };
   home: {
+    chip: string;
     title: string; lead: string; openStudio: string; downloadApp: string;
     stageLabel: string; noGl: string; play: string; pause: string; of: string;
     scrubLabel: string; scrubHint: string; marks: string[];
@@ -51,6 +52,7 @@ export interface SiteCopy {
 const en: SiteCopy = {
   nav: { features: "Features", download: "Download", about: "About", resources: "Resources", github: "GitHub", openStudio: "Open the studio", signIn: "Sign in", menu: "Menu", main: "Main" },
   home: {
+    chip: "Free · open source · renders on your machine",
     title: "Give your screen recording a camera.",
     lead: "FucuFlow turns a flat capture into a filmed one. The camera pushes in on every click, tilts in 3D and follows your cursor. It is free, open source, and renders on your own machine.",
     openStudio: "Open the studio",
@@ -185,6 +187,7 @@ const en: SiteCopy = {
 const km: SiteCopy = {
   nav: { features: "មុខងារ", download: "ទាញយក", about: "អំពី", resources: "ធនធាន", github: "GitHub", openStudio: "បើកស្ទូឌីយោ", signIn: "ចូលគណនី", menu: "ម៉ឺនុយ", main: "ម៉ឺនុយចម្បង" },
   home: {
+    chip: "ឥតគិតថ្លៃ · Open Source · Render លើកុំព្យូទ័ររបស់អ្នក",
     title: "ផ្តល់កាមេរ៉ាឱ្យវីដេអូថតអេក្រង់របស់អ្នក។",
     lead: "FucuFlow ប្រែវីដេអូថតអេក្រង់រាបស្មើ ឱ្យក្លាយជាវីដេអូដែលមានចលនាកាមេរ៉ា។ កាមេរ៉ាពង្រីកចូលរាល់ពេលចុច ផ្អៀងជា 3D និងដើរតាម Cursor របស់អ្នក។ វាឥតគិតថ្លៃ ជា Open Source ហើយ Render នៅលើកុំព្យូទ័ររបស់អ្នកផ្ទាល់។",
     openStudio: "បើកស្ទូឌីយោ",

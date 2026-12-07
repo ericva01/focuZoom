@@ -43,14 +43,14 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
 
   if (variant === "footer") {
     return (
-      <div className={`inline-flex items-center gap-1.5 p-1 rounded-xl border border-[#C9CFD4] bg-[#ECEEF0] ${className}`}>
-        <Globe size={13} className="text-[#55636F] ml-1.5" />
+      <div className={`inline-flex items-center gap-1.5 p-1 rounded-xl border border-white/10 bg-white/[0.05] ${className}`}>
+        <Globe size={13} className="text-[#8794A0] ml-1.5" />
         <button
           onClick={() => handleSwitch("en")}
           className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
             isEn
-              ? "bg-white text-[#1C2733] shadow-xs"
-              : "text-[#55636F] hover:text-[#1C2733]"
+              ? "bg-white/[0.14] text-[#EEF1F4] shadow-xs"
+              : "text-[#8794A0] hover:text-[#EEF1F4]"
           }`}
           title="Switch to English"
         >
@@ -61,7 +61,7 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
           className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
             isKh
               ? "bg-[#F26A21] text-white shadow-xs"
-              : "text-[#55636F] hover:text-[#1C2733]"
+              : "text-[#8794A0] hover:text-[#EEF1F4]"
           }`}
           title="ប្តូរទៅភាសាខ្មែរ"
         >
@@ -73,18 +73,18 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
 
   if (variant === "mobile") {
     return (
-      <div className={`flex items-center justify-between p-3 rounded-xl border border-[#C9CFD4] bg-[#ECEEF0] ${className}`}>
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#1C2733]">
+      <div className={`flex items-center justify-between p-3 rounded-xl border border-white/10 bg-white/[0.05] ${className}`}>
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#EEF1F4]">
           <Globe size={16} className="text-[#F26A21]" />
           <span>ភាសា / Language</span>
         </div>
-        <div className="flex items-center gap-1 bg-white p-1 rounded-lg border border-[#C9CFD4]">
+        <div className="flex items-center gap-1 bg-white/[0.05] p-1 rounded-lg border border-white/10">
           <button
             onClick={() => handleSwitch("kh")}
             className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
               isKh
                 ? "bg-[#F26A21] text-white shadow-xs"
-                : "text-[#55636F] hover:text-[#1C2733]"
+                : "text-[#8794A0] hover:text-[#EEF1F4]"
             }`}
           >
             🇰🇭 ខ្មែរ
@@ -93,8 +93,8 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
             onClick={() => handleSwitch("en")}
             className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
               isEn
-                ? "bg-[#1C2733] text-white shadow-xs"
-                : "text-[#55636F] hover:text-[#1C2733]"
+                ? "bg-white/[0.14] text-white shadow-xs"
+                : "text-[#8794A0] hover:text-[#EEF1F4]"
             }`}
           >
             🇺🇸 EN
@@ -110,7 +110,7 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
       <DropdownMenu.Trigger asChild>
         <button
           aria-label="Language / ភាសា"
-          className={`p-2 rounded-xl border border-[#C9CFD4] bg-white hover:bg-[#ECEEF0] text-[#55636F] hover:text-[#1C2733] transition-colors inline-flex items-center justify-center cursor-pointer shadow-xs active:scale-95 ${className}`}
+          className={`p-2 rounded-xl border border-white/10 bg-white/[0.06] hover:bg-white/[0.12] text-[#8794A0] hover:text-[#EEF1F4] transition-colors inline-flex items-center justify-center cursor-pointer shadow-xs active:scale-95 ${className}`}
           title="Language / ភាសា"
         >
           <Globe size={16} />
@@ -120,14 +120,14 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
         <DropdownMenu.Content
           align="end"
           sideOffset={8}
-          className="z-50 min-w-[140px] overflow-hidden rounded-xl border border-[#C9CFD4] bg-white p-1 text-[#1C2733] shadow-lg animate-in fade-in-0 zoom-in-95"
+          className="z-50 min-w-[140px] overflow-hidden rounded-xl border border-white/10 bg-[#121A23]/95 backdrop-blur-xl p-1 text-[#EEF1F4] shadow-lg animate-in fade-in-0 zoom-in-95"
         >
           <DropdownMenu.Item
             onClick={() => handleSwitch("kh")}
             className={`flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer transition-colors outline-none ${
               isKh
-                ? "bg-[#FFF1E8] text-[#F26A21]"
-                : "text-[#55636F] hover:bg-[#ECEEF0] hover:text-[#1C2733]"
+                ? "bg-[#F26A21]/15 text-[#FF9A5C]"
+                : "text-[#8794A0] hover:bg-white/[0.08] hover:text-[#EEF1F4]"
             }`}
           >
             <span className="flex items-center gap-2">
@@ -140,8 +140,8 @@ export function LanguageSwitcher({ variant = "navbar", className = "" }: Languag
             onClick={() => handleSwitch("en")}
             className={`flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer transition-colors outline-none ${
               isEn
-                ? "bg-[#FFF1E8] text-[#F26A21]"
-                : "text-[#55636F] hover:bg-[#ECEEF0] hover:text-[#1C2733]"
+                ? "bg-[#F26A21]/15 text-[#FF9A5C]"
+                : "text-[#8794A0] hover:bg-white/[0.08] hover:text-[#EEF1F4]"
             }`}
           >
             <span className="flex items-center gap-2">

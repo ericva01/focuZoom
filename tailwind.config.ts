@@ -23,17 +23,18 @@ const config: Config = {
         background: "#131B24",
         foreground: "#ECEEF0",
         // Studio palette: cool studio grey, ink, and the logo's orange kept for keyframes.
+        // The website is dark: "ink" is the main text colour and "ground" the page.
         studio: {
-          ground: "#ECEEF0",
-          ink: "#1C2733",
-          deep: "#131B24",
-          body: "#3A4753",
-          slate: "#55636F",
-          line: "#9AA5AE",
-          rail: "#C9CFD4",
+          ground: "#0A0F15",
+          ink: "#EEF1F4",
+          deep: "#0A0F15",
+          body: "#B3BEC8",
+          slate: "#8794A0",
+          line: "#4A5866",
+          rail: "#2C3946",
           mist: "#C3CCD3",
           key: "#F26A21",
-          keydeep: "#A8420C",
+          keydeep: "#FF9A5C",
         },
         // Selected and primary states: ink on light, studio grey on dark. Orange stays for keyframes and the playhead.
         select: "rgb(var(--select) / <alpha-value>)",
