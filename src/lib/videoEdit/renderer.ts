@@ -243,7 +243,8 @@ export class EditRenderer {
     t: number,
     background: BackgroundMode,
     sources: Map<string, MediaSource>,
-    totalDuration: number
+    totalDuration: number,
+    overlays: PlacedClip[] = []
   ) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -253,9 +254,12 @@ export class EditRenderer {
     ctx.fillStyle = background === "white" ? "#ffffff" : "#000000";
     ctx.fillRect(0, 0, W, H);
 
+    // Overlay lines draw at the real time; the main line holds its last frame after it ends.
+    const activeOverlays = overlays.filter((p) => t >= p.start && t < p.end);
     const tt = Math.min(t, Math.max(0, totalDuration - 0.001));
     const active = placed.filter((p) => tt >= p.start && tt < p.end);
     if (!active.length) {
+      activeOverlays.forEach((pc) => this.drawClip(ctx, pc, t, W, H, sources, null));
       ctx.restore();
       return;
     }
@@ -294,6 +298,7 @@ export class EditRenderer {
       ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = 1;
     }
+    activeOverlays.forEach((pc) => this.drawClip(ctx, pc, t, W, H, sources, null));
     ctx.restore();
   }
 
