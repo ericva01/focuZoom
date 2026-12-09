@@ -22,6 +22,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  RotateCw,
   CheckCircle2,
   AlertCircle,
   FolderOpen,
@@ -80,6 +81,57 @@ interface AudioRig {
   dest: MediaStreamAudioDestinationNode;
   gains: Map<string, GainNode>;
   routed: WeakSet<HTMLMediaElement>;
+}
+
+interface PanelSizes {
+  media: number;
+  inspector: number;
+  timeline: number;
+}
+const PANELS_KEY = "fucuflow_vedit_panels";
+const DEFAULT_PANELS: PanelSizes = { media: 240, inspector: 340, timeline: 180 };
+const clampPanels = (p: PanelSizes): PanelSizes => ({
+  media: Math.round(Math.min(420, Math.max(170, p.media))),
+  inspector: Math.round(Math.min(560, Math.max(280, p.inspector))),
+  timeline: Math.round(Math.min(480, Math.max(140, p.timeline))),
+});
+
+/** Drag bar between panels. Double-click restores the default size. */
+function ResizeHandle({ axis, onDelta }: { axis: "x" | "y"; onDelta: (d: number | null) => void }) {
+  const [active, setActive] = useState(false);
+  return (
+    <div
+      role="separator"
+      aria-orientation={axis === "x" ? "vertical" : "horizontal"}
+      title="Drag to resize · double-click to reset"
+      onDoubleClick={() => onDelta(null)}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        let last = axis === "x" ? e.clientX : e.clientY;
+        setActive(true);
+        document.body.style.cursor = axis === "x" ? "col-resize" : "row-resize";
+        const move = (ev: PointerEvent) => {
+          const cur = axis === "x" ? ev.clientX : ev.clientY;
+          onDelta(cur - last);
+          last = cur;
+        };
+        const up = () => {
+          setActive(false);
+          document.body.style.cursor = "";
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+      className={`group relative z-30 flex-shrink-0 ${axis === "x" ? "w-px cursor-col-resize" : "h-px cursor-row-resize"} ${
+        active ? "bg-[#F26A21]" : "bg-white/[0.06]"
+      }`}
+    >
+      <div className={`absolute ${axis === "x" ? "inset-y-0 -left-[3px] -right-[3px]" : "inset-x-0 -top-[3px] -bottom-[3px]"} group-hover:bg-[#F26A21]/40 transition-colors`} />
+    </div>
+  );
 }
 
 export function VideoEditStudio() {
@@ -162,6 +214,22 @@ export function VideoEditStudio() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 640, h: 360 });
+  const [panels, setPanels] = useState<PanelSizes>(DEFAULT_PANELS);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PANELS_KEY) || "null");
+      if (saved) setPanels(clampPanels({ ...DEFAULT_PANELS, ...saved }));
+    } catch {}
+  }, []);
+  const resizePanel = useCallback((key: keyof PanelSizes, delta: number | null) => {
+    setPanels((prev) => {
+      const next = clampPanels({ ...prev, [key]: delta === null ? DEFAULT_PANELS[key] : prev[key] + delta });
+      try {
+        localStorage.setItem(PANELS_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
   const sourcesRef = useRef(new Map<string, MediaSource>());
   const rendererRef = useRef<EditRenderer | null>(null);
   const audioRef = useRef<AudioRig | null>(null);
@@ -528,39 +596,135 @@ export function VideoEditStudio() {
     return () => window.removeEventListener("keydown", onKey);
   }, [play, pause, undo, redo, splitAtPlayhead, deleteSelected, duplicateSelected, seek]);
 
-  // ---------- drag the clip directly in the preview ----------
-  const onStagePointerDown = (e: React.PointerEvent) => {
-    const id = selectedId ?? clipAtPlayhead();
-    const clip = projectRef.current.clips.find((c) => c.id === id);
-    if (!clip) return;
-    if (!selectedId) setSelectedId(clip.id);
+  // ---------- direct manipulation in the preview (move / scale / rotate) ----------
+  const stageBoxRef = useRef<HTMLDivElement>(null);
+  const [gesture, setGesture] = useState<"move" | "scale" | "rotate" | null>(null);
+
+  /** Untransformed size of a clip on the stage, in display pixels (before user scale). */
+  const baseBoxSize = useCallback(
+    (clip: EditClip) => {
+      const m = media.find((x) => x.id === clip.mediaId);
+      const el = sourcesRef.current.get(clip.id);
+      let sw = m?.width ?? 0;
+      let sh = m?.height ?? 0;
+      if ((!sw || !sh) && el) {
+        sw = el instanceof HTMLVideoElement ? el.videoWidth : el.naturalWidth;
+        sh = el instanceof HTMLVideoElement ? el.videoHeight : el.naturalHeight;
+      }
+      if (!sw || !sh) return null;
+      const { w: W, h: H } = ASPECT_SIZES[projectRef.current.aspect];
+      const fit = clip.transform.fit === "cover" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+      const k = stageSize.w / W;
+      return { w: sw * fit * k, h: sh * fit * k };
+    },
+    [media, stageSize.w]
+  );
+
+  const trackPointer = (onMove: (ev: PointerEvent) => void, kind: "move" | "scale" | "rotate") => {
+    setGesture(kind);
+    const up = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", up);
+      setGesture(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", up);
+  };
+
+  const startMove = (e: React.PointerEvent, clip: EditClip) => {
+    e.stopPropagation();
     const x0 = e.clientX;
     const y0 = e.clientY;
     const { x, y } = clip.transform;
     const key = `drag-${Date.now()}`;
-    const move = (ev: PointerEvent) => {
-      const dx = ((ev.clientX - x0) / stageSize.w) * 100;
-      const dy = ((ev.clientY - y0) / stageSize.h) * 100;
-      let nx = x + dx;
-      let ny = y + dy;
-      // Snap to centre.
-      if (Math.abs(nx) < 1.5) nx = 0;
+    trackPointer((ev) => {
+      let nx = x + ((ev.clientX - x0) / stageSize.w) * 100;
+      let ny = y + ((ev.clientY - y0) / stageSize.h) * 100;
+      if (Math.abs(nx) < 1.5) nx = 0; // snap to centre
       if (Math.abs(ny) < 1.5) ny = 0;
       updateClip(clip.id, (c) => ({ ...c, transform: { ...c.transform, x: +nx.toFixed(2), y: +ny.toFixed(2) } }), key);
+    }, "move");
+  };
+
+  const boxCenterOnScreen = (clip: EditClip) => {
+    const r = stageBoxRef.current!.getBoundingClientRect();
+    return {
+      cx: r.left + r.width / 2 + (clip.transform.x / 100) * r.width,
+      cy: r.top + r.height / 2 + (clip.transform.y / 100) * r.height,
     };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+  };
+
+  const startScale = (e: React.PointerEvent, clip: EditClip) => {
+    e.stopPropagation();
+    const { cx, cy } = boxCenterOnScreen(clip);
+    const d0 = Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy));
+    const s0 = clip.transform.scale;
+    const key = `scale-${Date.now()}`;
+    trackPointer((ev) => {
+      let s = (s0 * Math.hypot(ev.clientX - cx, ev.clientY - cy)) / d0;
+      s = Math.max(0.1, Math.min(4, s));
+      if (!ev.shiftKey && Math.abs(s - 1) < 0.03) s = 1; // snap to 100%
+      updateClip(clip.id, (c) => ({ ...c, transform: { ...c.transform, scale: +s.toFixed(3) } }), key);
+    }, "scale");
+  };
+
+  const startRotate = (e: React.PointerEvent, clip: EditClip) => {
+    e.stopPropagation();
+    const { cx, cy } = boxCenterOnScreen(clip);
+    const a0 = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+    const r0 = clip.transform.rotation;
+    const key = `rotate-${Date.now()}`;
+    trackPointer((ev) => {
+      const a = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI;
+      let r = r0 + (a - a0);
+      r = ((((r + 180) % 360) + 360) % 360) - 180;
+      if (ev.shiftKey) r = Math.round(r / 15) * 15;
+      else {
+        const nearest = Math.round(r / 90) * 90;
+        if (Math.abs(r - nearest) < 3) r = nearest; // snap to 0 / 90 / 180
+      }
+      if (r === 180) r = -180;
+      updateClip(clip.id, (c) => ({ ...c, transform: { ...c.transform, rotation: Math.round(r * 10) / 10 } }), key);
+    }, "rotate");
+  };
+
+  // Clicking the stage outside the selection box picks the clip under the playhead.
+  const onStagePointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const id = clipAtPlayhead();
+    const clip = projectRef.current.clips.find((c) => c.id === id);
+    if (!clip) {
+      setSelectedId(null);
+      return;
+    }
+    setSelectedId(clip.id);
+    startMove(e, clip);
   };
 
   const onStageWheel = (e: React.WheelEvent) => {
-    if (!selectedClip || !e.altKey) return;
+    if (!selectedClip) return;
+    const overBox = (e.target as HTMLElement).closest("[data-selection-box]");
+    if (!overBox && !e.altKey) return;
     const s = Math.max(0.1, Math.min(4, selectedClip.transform.scale * (e.deltaY < 0 ? 1.05 : 0.95)));
     updateClip(selectedClip.id, (c) => ({ ...c, transform: { ...c.transform, scale: +s.toFixed(3) } }), "wheel-scale");
   };
+
+  // Selection box geometry (display pixels, relative to the stage box centre).
+  const selectionBox = (() => {
+    if (!selectedClip || playing) return null;
+    const pc = layout.placed.find((p) => p.clip.id === selectedClip.id);
+    if (!pc || time < pc.start || time >= pc.end) return null;
+    const base = baseBoxSize(selectedClip);
+    if (!base) return null;
+    const tf = selectedClip.transform;
+    return {
+      w: base.w * tf.scale,
+      h: base.h * tf.scale,
+      cx: stageSize.w / 2 + (tf.x / 100) * stageSize.w,
+      cy: stageSize.h / 2 + (tf.y / 100) * stageSize.h,
+      rot: tf.rotation,
+    };
+  })();
 
   // ---------- export ----------
   const startExport = useCallback(async () => {
@@ -719,7 +883,7 @@ export function VideoEditStudio() {
 
       <div className="flex-1 min-h-0 flex">
         {/* Media bin */}
-        <aside className="w-60 flex-shrink-0 border-r border-white/[0.06] bg-[#0D131B] flex flex-col">
+        <aside className="flex-shrink-0 bg-[#0D131B] flex flex-col" style={{ width: panels.media }}>
           <div className="p-3 flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Media</span>
             <button
@@ -797,20 +961,78 @@ export function VideoEditStudio() {
             <kbd className="px-1 rounded bg-white/10 text-slate-300">Space</kbd> play ·{" "}
             <kbd className="px-1 rounded bg-white/10 text-slate-300">S</kbd> split ·{" "}
             <kbd className="px-1 rounded bg-white/10 text-slate-300">Del</kbd> delete ·{" "}
-            <kbd className="px-1 rounded bg-white/10 text-slate-300">Alt</kbd>+scroll scale
+            drag corners to scale
           </div>
         </aside>
+        <ResizeHandle axis="x" onDelta={(d) => resizePanel("media", d)} />
 
         {/* Preview */}
         <main className="flex-1 min-w-0 flex flex-col">
           <div ref={stageRef} className="flex-1 min-h-0 flex items-center justify-center relative bg-[radial-gradient(ellipse_at_center,#131B24_0%,#0A0F15_70%)]">
-            <canvas
-              ref={canvasRef}
+            <div
+              ref={stageBoxRef}
+              className="relative"
+              style={{ width: stageSize.w, height: stageSize.h }}
               onPointerDown={onStagePointerDown}
               onWheel={onStageWheel}
-              className={`rounded-md shadow-2xl shadow-black/60 ring-1 ring-white/10 ${placed.length ? "cursor-move" : ""}`}
-              style={{ width: stageSize.w, height: stageSize.h }}
-            />
+            >
+              <canvas
+                ref={canvasRef}
+                className={`block rounded-md shadow-2xl shadow-black/60 ring-1 ring-white/10 ${placed.length ? "cursor-move" : ""}`}
+                style={{ width: stageSize.w, height: stageSize.h }}
+              />
+              {selectionBox && selectedClip && (
+                <div className="absolute inset-0 pointer-events-none overflow-visible">
+                  <div
+                    data-selection-box
+                    onPointerDown={(e) => e.button === 0 && startMove(e, selectedClip)}
+                    className="absolute pointer-events-auto cursor-move outline outline-1 outline-[#F26A21] shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
+                    style={{
+                      left: selectionBox.cx,
+                      top: selectionBox.cy,
+                      width: selectionBox.w,
+                      height: selectionBox.h,
+                      transform: `translate(-50%, -50%) rotate(${selectionBox.rot}deg)`,
+                    }}
+                  >
+                    {/* rotate handle */}
+                    <div className="absolute left-1/2 -top-7 w-px h-7 bg-[#F26A21] -translate-x-1/2" />
+                    <div
+                      onPointerDown={(e) => e.button === 0 && startRotate(e, selectedClip)}
+                      title="Drag to rotate (Shift snaps to 15°)"
+                      className="absolute left-1/2 -top-10 w-5 h-5 -translate-x-1/2 rounded-full bg-white border-2 border-[#F26A21] shadow-md cursor-grab active:cursor-grabbing flex items-center justify-center"
+                    >
+                      <RotateCw className="w-2.5 h-2.5 text-[#F26A21]" />
+                    </div>
+                    {/* corner scale handles */}
+                    {(
+                      [
+                        ["-left-[6px] -top-[6px]", "nwse-resize"],
+                        ["-right-[6px] -top-[6px]", "nesw-resize"],
+                        ["-left-[6px] -bottom-[6px]", "nesw-resize"],
+                        ["-right-[6px] -bottom-[6px]", "nwse-resize"],
+                      ] as const
+                    ).map(([pos, cursor]) => (
+                      <div
+                        key={pos}
+                        onPointerDown={(e) => e.button === 0 && startScale(e, selectedClip)}
+                        title="Drag to scale"
+                        className={`absolute ${pos} w-3 h-3 rounded-sm bg-white border-2 border-[#F26A21] shadow-md hover:scale-125 transition-transform`}
+                        style={{ cursor }}
+                      />
+                    ))}
+                  </div>
+                  {gesture && gesture !== "move" && (
+                    <div
+                      className="absolute px-2 py-1 rounded-md bg-black/80 text-white text-[11px] font-semibold tabular-nums -translate-x-1/2 whitespace-nowrap"
+                      style={{ left: selectionBox.cx, top: Math.max(4, selectionBox.cy - selectionBox.h / 2 - 64) }}
+                    >
+                      {gesture === "scale" ? `${Math.round(selectedClip.transform.scale * 100)}%` : `${Math.round(selectedClip.transform.rotation)}°`}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             {!placed.length && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="text-center pointer-events-auto">
@@ -849,8 +1071,9 @@ export function VideoEditStudio() {
           </div>
         </main>
 
+        <ResizeHandle axis="x" onDelta={(d) => resizePanel("inspector", d === null ? null : -d)} />
         {/* Inspector */}
-        <aside className="w-[340px] flex-shrink-0 border-l border-white/[0.06] bg-[#0D131B]">
+        <aside className="flex-shrink-0 bg-[#0D131B]" style={{ width: panels.inspector }}>
           <EditInspector
             clip={selectedClip}
             isFirst={selectedIndex === 0}
@@ -867,7 +1090,8 @@ export function VideoEditStudio() {
       </div>
 
       {/* Timeline */}
-      <section className="h-[180px] flex-shrink-0 border-t border-white/[0.06] bg-[#0B1118] flex flex-col">
+      <ResizeHandle axis="y" onDelta={(d) => resizePanel("timeline", d === null ? null : -d)} />
+      <section className="flex-shrink-0 bg-[#0B1118] flex flex-col" style={{ height: panels.timeline }}>
         <div className="h-10 flex items-center gap-1 px-3 border-b border-white/[0.06]">
           <ToolButton onClick={splitAtPlayhead} disabled={!placed.length} title="Split at playhead (S)">
             <Scissors className="w-4 h-4" /> Split
