@@ -28,7 +28,7 @@ import {
   Film,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { setPendingEdit } from "@/lib/videoEdit/media";
+import { isEditableFile, setPendingEdit } from "@/lib/videoEdit/media";
 import { EditAspect } from "@/types/videoEdit";
 import { TbThumbUp, TbVideoPlus } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
@@ -136,7 +136,7 @@ export function CreateVideoModal({
 
   const addEditFiles = (list: FileList | null) => {
     if (!list) return;
-    const picked = Array.from(list).filter((f) => f.type.startsWith("video/") || f.type.startsWith("image/"));
+    const picked = Array.from(list).filter(isEditableFile);
     setEditFiles((prev) => [...prev, ...picked]);
   };
 
@@ -288,7 +288,7 @@ export function CreateVideoModal({
             <input
               ref={editInputRef}
               type="file"
-              accept="video/*,image/*"
+              accept="video/*,image/*,audio/*"
               multiple
               className="hidden"
               onChange={(e) => {
@@ -317,7 +317,7 @@ export function CreateVideoModal({
               <div className="w-12 h-12 rounded-full bg-slate-200/70 dark:bg-white/[0.06] flex items-center justify-center mb-3">
                 <Upload className="w-5 h-5 text-slate-500 dark:text-slate-300" />
               </div>
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Drop videos or photos here</p>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Drop videos, photos or music here</p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">or click to browse — you can add more inside the editor</p>
             </div>
 

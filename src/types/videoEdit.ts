@@ -102,23 +102,140 @@ export interface EditClip {
   animOut: { id: AnimationId; duration: number };
   // Transition that plays from the previous clip into this one.
   transition: { id: TransitionId; duration: number };
+  /** Effects applied to the clip's own sound. */
+  fx: AudioFx;
+  keepPitch: boolean;
 }
+
+/** A clip on an extra video line: placed freely in time and drawn above the main video. */
+export interface OverlayClip extends EditClip {
+  start: number; // seconds on the timeline
+}
+
+export interface VideoTrack {
+  id: string;
+  name: string;
+  muted: boolean;
+  hidden: boolean;
+  clips: OverlayClip[];
+}
+
+// ---------- audio effects ----------
+
+export interface AudioFx {
+  enhance: number; // 0..100  clearer, fuller voice (EQ + compression)
+  isolate: number; // 0..100  keep the speech band, cut rumble, hum and hiss
+  autoLevel: boolean; // even out loud and quiet parts
+  bass: number; // -12..12 dB
+  mid: number; // -12..12 dB
+  treble: number; // -12..12 dB
+  reverb: number; // 0..100
+  pan: number; // -100 (left) .. 100 (right)
+}
+
+export const DEFAULT_AUDIO_FX: AudioFx = {
+  enhance: 0,
+  isolate: 0,
+  autoLevel: false,
+  bass: 0,
+  mid: 0,
+  treble: 0,
+  reverb: 0,
+  pan: 0,
+};
+
+export const AUDIO_FX_PRESETS: { name: string; fx: Partial<AudioFx> }[] = [
+  { name: "Original", fx: {} },
+  { name: "Voice-over", fx: { enhance: 70, isolate: 35, autoLevel: true, bass: -2, treble: 2 } },
+  { name: "Podcast", fx: { enhance: 55, isolate: 20, autoLevel: true, bass: 2, mid: 1 } },
+  { name: "Clean voice", fx: { enhance: 40, isolate: 80, autoLevel: true } },
+  { name: "Bass boost", fx: { bass: 9, treble: 1 } },
+  { name: "Bright", fx: { treble: 6, mid: 1 } },
+  { name: "Phone call", fx: { isolate: 100, mid: 6, bass: -12, treble: -6 } },
+  { name: "Radio", fx: { isolate: 70, mid: 5, enhance: 40, autoLevel: true } },
+  { name: "Big room", fx: { reverb: 55, bass: 1 } },
+  { name: "Lo-fi", fx: { bass: -6, treble: -10, mid: 3, reverb: 15 } },
+];
+
+export const isFxNeutral = (fx: AudioFx) =>
+  (Object.keys(DEFAULT_AUDIO_FX) as (keyof AudioFx)[]).every((k) => fx[k] === DEFAULT_AUDIO_FX[k]);
 
 export interface MediaItem {
   id: string;
-  kind: "video" | "image";
+  kind: "video" | "image" | "audio";
   name: string;
   src: string;
   duration: number;
   width: number;
   height: number;
   thumb?: string;
+  /** Normalised audio peaks (0..1), PEAKS_PER_SECOND per second of source. */
+  peaks?: number[];
+}
+
+export const PEAKS_PER_SECOND = 40;
+
+export type AudioTrackKind = "music" | "audio";
+
+/** A piece of audio placed freely on an audio track. */
+export interface AudioClip {
+  id: string;
+  mediaId: string;
+  name: string;
+  src: string;
+  sourceDuration: number;
+  start: number; // seconds on the timeline
+  trimIn: number; // seconds in source
+  trimOut: number; // seconds in source
+  volume: number; // 0..2
+  muted: boolean;
+  fadeIn: number; // seconds
+  fadeOut: number; // seconds
+  speed: number; // 0.5..2
+  keepPitch: boolean;
+  fx: AudioFx;
+  peaks?: number[];
+}
+
+export interface AudioTrack {
+  id: string;
+  kind: AudioTrackKind;
+  name: string;
+  muted: boolean;
+  clips: AudioClip[];
 }
 
 export interface EditProject {
   aspect: EditAspect;
   background: BackgroundMode;
   clips: EditClip[];
+  /** Mute the sound of every clip on the main video track. */
+  videoMuted: boolean;
+  /** Extra video lines, bottom to top: later lines are drawn on top. */
+  overlays: VideoTrack[];
+  tracks: AudioTrack[];
+}
+
+export const audioClipLength = (c: AudioClip) => Math.max(0.05, (c.trimOut - c.trimIn) / c.speed);
+export const audioClipEnd = (c: AudioClip) => c.start + audioClipLength(c);
+export const overlayEnd = (c: OverlayClip) => c.start + clipLength(c);
+
+/** Where the whole edit ends: the latest of the main video, overlay lines and audio. */
+export function projectDuration(videoDuration: number, tracks: AudioTrack[], overlays: VideoTrack[] = []): number {
+  let d = videoDuration;
+  for (const t of tracks) for (const c of t.clips) d = Math.max(d, audioClipEnd(c));
+  for (const t of overlays) for (const c of t.clips) d = Math.max(d, overlayEnd(c));
+  return d;
+}
+
+/** Volume multiplier for an audio clip at timeline time t (fades included). */
+export function audioEnvelope(c: AudioClip, t: number): number {
+  const local = t - c.start;
+  const remaining = audioClipEnd(c) - t;
+  let k = 1;
+  if (c.fadeIn > 0) k = Math.min(k, Math.max(0, local / c.fadeIn));
+  if (c.fadeOut > 0) k = Math.min(k, Math.max(0, remaining / c.fadeOut));
+  return k;
 }
 
 export const DEFAULT_TRANSFORM: ClipTransform = {

@@ -16,11 +16,21 @@ import {
   VolumeX,
   CopyCheck,
   MousePointerClick,
+  Music,
+  AudioLines,
+  Trash2,
+  Mic,
+  Headphones,
 } from "lucide-react";
 import {
   ADJUST_PRESETS,
   ANIMATIONS,
   AnimationId,
+  AUDIO_FX_PRESETS,
+  AudioClip,
+  AudioFx,
+  AudioTrack,
+  DEFAULT_AUDIO_FX,
   BackgroundMode,
   ClipAdjust,
   DEFAULT_ADJUST,
@@ -32,7 +42,7 @@ import {
   TransitionId,
 } from "@/types/videoEdit";
 
-export type InspectorTab = "effects" | "animation" | "transition" | "transform" | "adjust" | "speed";
+export type InspectorTab = "effects" | "animation" | "transition" | "transform" | "adjust" | "speed" | "audio";
 
 export const INSPECTOR_TABS: { id: InspectorTab; label: string; icon: typeof Sparkles }[] = [
   { id: "effects", label: "Effects", icon: Sparkles },
@@ -41,12 +51,15 @@ export const INSPECTOR_TABS: { id: InspectorTab; label: string; icon: typeof Spa
   { id: "transform", label: "Transform", icon: Move },
   { id: "adjust", label: "Adjust", icon: SlidersHorizontal },
   { id: "speed", label: "Speed", icon: Gauge },
+  { id: "audio", label: "Audio", icon: Headphones },
 ];
 
-export type ApplyAllKind = "effect" | "animation" | "transition" | "adjust";
+export type ApplyAllKind = "effect" | "animation" | "transition" | "adjust" | "audio";
 
 interface Props {
   clip: EditClip | null;
+  /** The clip sits on an extra video line (no transitions there). */
+  isOverlay?: boolean;
   isFirst: boolean;
   tab: InspectorTab;
   onTab: (t: InspectorTab) => void;
@@ -304,6 +317,7 @@ function EmptyState() {
 
 function EditInspectorInner({
   clip,
+  isOverlay,
   isFirst,
   tab,
   onTab,
@@ -322,13 +336,13 @@ function EditInspectorInner({
       <style>{PREVIEW_CSS}</style>
 
       {/* Tabs */}
-      <div className="grid grid-cols-6 gap-0.5 p-1.5 border-b border-white/[0.06]">
+      <div className="grid grid-cols-7 gap-0.5 p-1.5 border-b border-white/[0.06]">
         {INSPECTOR_TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
             onClick={() => onTab(id)}
-            className={`flex flex-col items-center gap-1 py-2 rounded-lg text-[10px] font-semibold transition-colors ${
+            className={`flex flex-col items-center gap-1 py-2 rounded-lg text-[9.5px] font-semibold transition-colors ${
               tab === id ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
             }`}
           >
@@ -462,7 +476,12 @@ function EditInspectorInner({
 
             {tab === "transition" && (
               <>
-                {isFirst ? (
+                {isOverlay ? (
+                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs text-slate-400 leading-relaxed">
+                    Clips on extra video lines float above the main video, so they don&apos;t use transitions. Use{" "}
+                    <span className="text-slate-200">Animate</span> to fade, slide or zoom them in and out.
+                  </div>
+                ) : isFirst ? (
                   <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs text-slate-400 leading-relaxed">
                     Transitions play <strong className="text-slate-200">between</strong> two clips. Select the second clip
                     (or later), or click the ◆ marker between clips on the timeline.
@@ -728,35 +747,34 @@ function EditInspectorInner({
                     />
                   </Section>
                 )}
-                {clip.kind === "video" && (
-                  <Section title="Audio">
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onChange((c) => ({ ...c, muted: !c.muted }), "muted")}
-                        className={`p-2 rounded-lg border transition-colors ${
-                          clip.muted ? "bg-rose-500/15 border-rose-500/40 text-rose-300" : "bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/10"
-                        }`}
-                        title={clip.muted ? "Unmute" : "Mute"}
-                      >
-                        {clip.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                      </button>
-                      <div className="flex-1">
-                        <Slider
-                          label="Volume"
-                          value={Math.round(clip.volume * 100)}
-                          min={0}
-                          max={200}
-                          defaultValue={100}
-                          format={(v) => `${v}%`}
-                          onChange={(v) => onChange((c) => ({ ...c, volume: v / 100, muted: false }), "volume")}
-                        />
-                      </div>
-                    </div>
-                  </Section>
-                )}
               </>
             )}
+
+            {tab === "audio" &&
+              (clip.kind === "image" ? (
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs text-slate-400 leading-relaxed">
+                  Photos have no sound. Add music or a voice-over on a Music or Audio line in the timeline.
+                </div>
+              ) : (
+                <>
+                  <VolumeSection
+                    muted={clip.muted}
+                    volume={clip.volume}
+                    onMute={() => onChange((c) => ({ ...c, muted: !c.muted }), "muted")}
+                    onVolume={(v) => onChange((c) => ({ ...c, volume: v, muted: false }), "volume")}
+                  />
+                  <AudioFxPanel
+                    fx={clip.fx}
+                    onFx={(fn, key) => onChange((c) => ({ ...c, fx: fn(c.fx) }), key)}
+                    onApplyAll={() => onApplyAll("audio")}
+                  />
+                  {clip.speed !== 1 && (
+                    <Section title="Speed">
+                      <PitchToggle value={clip.keepPitch} onChange={(v) => onChange((c) => ({ ...c, keepPitch: v }), "pitch")} />
+                    </Section>
+                  )}
+                </>
+              ))}
           </>
         )}
       </div>
@@ -764,4 +782,256 @@ function EditInspectorInner({
   );
 }
 
+// ---------- shared audio controls ----------
+
+function VolumeSection({
+  muted,
+  volume,
+  onMute,
+  onVolume,
+}: {
+  muted: boolean;
+  volume: number;
+  onMute: () => void;
+  onVolume: (v: number) => void;
+}) {
+  return (
+    <Section title="Volume">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onMute}
+          className={`p-2 rounded-lg border transition-colors ${
+            muted ? "bg-rose-500/15 border-rose-500/40 text-rose-300" : "bg-white/[0.04] border-white/10 text-slate-200 hover:bg-white/10"
+          }`}
+          title={muted ? "Unmute" : "Mute"}
+        >
+          {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+        <div className="flex-1">
+          <Slider
+            label="Volume"
+            value={Math.round(volume * 100)}
+            min={0}
+            max={200}
+            defaultValue={100}
+            format={(v) => `${v}%`}
+            onChange={(v) => onVolume(v / 100)}
+          />
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" onClick={() => onChange(!value)} className="w-full flex items-center gap-3 text-left group">
+      <div className="flex-1 min-w-0">
+        <div className={`text-xs ${value ? "text-slate-100" : "text-slate-400"}`}>{label}</div>
+        <div className="text-[10.5px] text-slate-500 leading-snug">{hint}</div>
+      </div>
+      <span className={`relative w-8 h-[18px] rounded-full transition-colors flex-shrink-0 ${value ? "bg-[#F26A21]" : "bg-white/15"}`}>
+        <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${value ? "left-[16px]" : "left-[2px]"}`} />
+      </span>
+    </button>
+  );
+}
+
+function PitchToggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return <Toggle label="Keep voice pitch" hint="Off gives the chipmunk / slow-motion sound" value={value} onChange={onChange} />;
+}
+
+const dB = (v: number) => `${v > 0 ? "+" : ""}${v} dB`;
+
+/** Voice tools, EQ and space for any clip that has sound. */
+function AudioFxPanel({
+  fx,
+  onFx,
+  onApplyAll,
+}: {
+  fx: AudioFx;
+  onFx: (fn: (fx: AudioFx) => AudioFx, key: string) => void;
+  onApplyAll?: () => void;
+}) {
+  const set = <K extends keyof AudioFx>(k: K, v: AudioFx[K]) => onFx((f) => ({ ...f, [k]: v }), `fx.${k}`);
+  const presetActive = (p: Partial<AudioFx>) => {
+    const full = { ...DEFAULT_AUDIO_FX, ...p };
+    return (Object.keys(full) as (keyof AudioFx)[]).every((k) => full[k] === fx[k]);
+  };
+  return (
+    <>
+      <Section
+        title="Sound presets"
+        action={
+          onApplyAll && (
+            <SmallButton onClick={onApplyAll} title="Use these sound settings on every clip">
+              <CopyCheck className="w-3.5 h-3.5" /> Apply to all
+            </SmallButton>
+          )
+        }
+      >
+        <div className="flex flex-wrap gap-1.5">
+          {AUDIO_FX_PRESETS.map((p) => (
+            <Chip key={p.name} active={presetActive(p.fx)} onClick={() => onFx(() => ({ ...DEFAULT_AUDIO_FX, ...p.fx }), "fx.preset")}>
+              {p.name}
+            </Chip>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Voice">
+        <div className="flex items-start gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-3 py-2">
+          <Mic className="w-3.5 h-3.5 text-[#F26A21] mt-0.5 flex-shrink-0" />
+          <p className="text-[10.5px] text-slate-400 leading-snug">
+            <span className="text-slate-200">Enhance</span> makes speech clearer and fuller.{" "}
+            <span className="text-slate-200">Isolate</span> keeps the voice range and cuts rumble, hum, wind and hiss.
+          </p>
+        </div>
+        <Slider label="Enhance voice" value={fx.enhance} min={0} max={100} defaultValue={0} format={(v) => `${v}%`} onChange={(v) => set("enhance", v)} />
+        <Slider label="Isolate voice" value={fx.isolate} min={0} max={100} defaultValue={0} format={(v) => `${v}%`} onChange={(v) => set("isolate", v)} />
+        <Toggle label="Auto level" hint="Evens out loud and quiet parts" value={fx.autoLevel} onChange={(v) => set("autoLevel", v)} />
+      </Section>
+
+      <Section
+        title="Equalizer"
+        action={
+          <SmallButton onClick={() => onFx((f) => ({ ...f, bass: 0, mid: 0, treble: 0 }), "fx.eq.reset")}>
+            <RotateCcw className="w-3.5 h-3.5" /> Reset
+          </SmallButton>
+        }
+      >
+        <Slider label="Bass" value={fx.bass} min={-12} max={12} defaultValue={0} format={dB} onChange={(v) => set("bass", v)} />
+        <Slider label="Mid" value={fx.mid} min={-12} max={12} defaultValue={0} format={dB} onChange={(v) => set("mid", v)} />
+        <Slider label="Treble" value={fx.treble} min={-12} max={12} defaultValue={0} format={dB} onChange={(v) => set("treble", v)} />
+      </Section>
+
+      <Section title="Space">
+        <Slider label="Reverb" value={fx.reverb} min={0} max={100} defaultValue={0} format={(v) => `${v}%`} onChange={(v) => set("reverb", v)} />
+        <Slider
+          label="Pan"
+          value={fx.pan}
+          min={-100}
+          max={100}
+          defaultValue={0}
+          format={(v) => (v === 0 ? "Center" : v < 0 ? `L ${-v}` : `R ${v}`)}
+          onChange={(v) => set("pan", v)}
+        />
+      </Section>
+    </>
+  );
+}
+
 export const EditInspector = memo(EditInspectorInner);
+
+// ---------- audio clip inspector ----------
+
+function AudioInspectorInner({
+  clip,
+  track,
+  onChange,
+  onDelete,
+}: {
+  clip: AudioClip;
+  track: AudioTrack;
+  onChange: (fn: (c: AudioClip) => AudioClip, key: string) => void;
+  onDelete: () => void;
+}) {
+  const len = (clip.trimOut - clip.trimIn) / clip.speed;
+  const maxFade = Math.max(0.1, Math.min(10, len / 2));
+  return (
+    <div className="h-full flex flex-col">
+      <style>{PREVIEW_CSS}</style>
+      <div className="px-4 py-3 border-b border-white/[0.06] flex items-center gap-2.5">
+        <div
+          className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+            track.kind === "music" ? "bg-[#0f3b36] text-[#5eead4]" : "bg-[#3a2a0e] text-[#fcd34d]"
+          }`}
+        >
+          {track.kind === "music" ? <Music className="w-4 h-4" /> : <AudioLines className="w-4 h-4" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-slate-100 truncate">{clip.name}</div>
+          <div className="text-[11px] text-slate-500">
+            {track.name} · {len.toFixed(1)}s
+          </div>
+        </div>
+      </div>
+      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+        <VolumeSection
+          muted={clip.muted}
+          volume={clip.volume}
+          onMute={() => onChange((c) => ({ ...c, muted: !c.muted }), "amute")}
+          onVolume={(v) => onChange((c) => ({ ...c, volume: v, muted: false }), "avolume")}
+        />
+        <Section
+          title="Fade"
+          action={
+            <SmallButton onClick={() => onChange((c) => ({ ...c, fadeIn: 0, fadeOut: 0 }), "afade.reset")}>
+              <RotateCcw className="w-3.5 h-3.5" /> Reset
+            </SmallButton>
+          }
+        >
+          <Slider
+            label="Fade in"
+            value={Math.min(clip.fadeIn, maxFade)}
+            min={0}
+            max={maxFade}
+            step={0.1}
+            defaultValue={0}
+            format={(v) => `${v.toFixed(1)}s`}
+            onChange={(v) => onChange((c) => ({ ...c, fadeIn: v }), "afadein")}
+          />
+          <Slider
+            label="Fade out"
+            value={Math.min(clip.fadeOut, maxFade)}
+            min={0}
+            max={maxFade}
+            step={0.1}
+            defaultValue={0}
+            format={(v) => `${v.toFixed(1)}s`}
+            onChange={(v) => onChange((c) => ({ ...c, fadeOut: v }), "afadeout")}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {[0.5, 1, 2, 3].map((s) => (
+              <Chip
+                key={s}
+                active={clip.fadeIn === s && clip.fadeOut === s}
+                onClick={() => onChange((c) => ({ ...c, fadeIn: Math.min(s, maxFade), fadeOut: Math.min(s, maxFade) }), "afade.preset")}
+              >
+                {s}s in & out
+              </Chip>
+            ))}
+          </div>
+        </Section>
+        <AudioFxPanel fx={clip.fx} onFx={(fn, key) => onChange((c) => ({ ...c, fx: fn(c.fx) }), `a${key}`)} />
+        <Section title="Speed">
+          <div className="flex flex-wrap gap-1.5">
+            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => (
+              <Chip key={v} active={clip.speed === v} onClick={() => onChange((c) => ({ ...c, speed: v }), "aspeed")}>
+                {v}×
+              </Chip>
+            ))}
+          </div>
+          <PitchToggle value={clip.keepPitch} onChange={(v) => onChange((c) => ({ ...c, keepPitch: v }), "apitch")} />
+        </Section>
+        <Section title="Clip">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            Drag the clip to move it in time or onto another track. Drag its edges to trim. Press{" "}
+            <kbd className="px-1 rounded bg-white/10 text-slate-300">S</kbd> to split at the playhead. Hold{" "}
+            <kbd className="px-1 rounded bg-white/10 text-slate-300">Alt</kbd> while dragging to turn off snapping.
+          </p>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete clip
+          </button>
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+export const AudioInspector = memo(AudioInspectorInner);

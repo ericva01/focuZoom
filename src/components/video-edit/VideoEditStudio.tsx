@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Copy,
+  Music,
   Download,
   Film,
   Image as ImageIcon,
@@ -29,6 +30,18 @@ import {
 } from "lucide-react";
 import {
   ASPECT_SIZES,
+  AudioClip,
+  AudioTrack,
+  AudioTrackKind,
+  audioClipEnd,
+  audioClipLength,
+  audioEnvelope,
+  projectDuration,
+  DEFAULT_AUDIO_FX,
+  OverlayClip,
+  overlayEnd,
+  PlacedClip,
+  VideoTrack,
   BackgroundMode,
   DEFAULT_ADJUST,
   DEFAULT_TRANSFORM,
@@ -40,10 +53,11 @@ import {
   MediaItem,
 } from "@/types/videoEdit";
 import { EditRenderer, MediaSource } from "@/lib/videoEdit/renderer";
-import { formatTime, loadMediaFile, takePendingEdit, uid } from "@/lib/videoEdit/media";
+import { FxChain } from "@/lib/videoEdit/audioFx";
+import { formatTime, isEditableFile, loadMediaFile, takePendingEdit, uid } from "@/lib/videoEdit/media";
 import { desktopBridge } from "@/lib/desktopBridge";
-import { ApplyAllKind, EditInspector, InspectorTab } from "./EditInspector";
-import { EditTimeline } from "./EditTimeline";
+import { ApplyAllKind, AudioInspector, EditInspector, InspectorTab } from "./EditInspector";
+import { DRAG_AUDIO, DRAG_VISUAL, EditTimeline } from "./EditTimeline";
 
 const PREVIEW_SCALE = 0.5;
 
@@ -51,7 +65,7 @@ function makeClip(m: MediaItem): EditClip {
   return {
     id: uid("clip"),
     mediaId: m.id,
-    kind: m.kind,
+    kind: m.kind === "image" ? "image" : "video",
     name: m.name,
     src: m.src,
     thumb: m.thumb,
@@ -67,7 +81,51 @@ function makeClip(m: MediaItem): EditClip {
     animIn: { id: "none", duration: 0.6 },
     animOut: { id: "none", duration: 0.6 },
     transition: { id: "none", duration: 0.8 },
+    fx: { ...DEFAULT_AUDIO_FX },
+    keepPitch: true,
   };
+}
+
+/** Overlay clips start as a picture-in-picture in the bottom-right corner. */
+function makeOverlayClip(m: MediaItem, start: number): OverlayClip {
+  return {
+    ...makeClip(m),
+    id: uid("oclip"),
+    start: Math.max(0, start),
+    transform: { ...DEFAULT_TRANSFORM, scale: 0.4, x: 27, y: 24 },
+  };
+}
+
+function makeOverlayTrack(existing: VideoTrack[]): VideoTrack {
+  return { id: uid("vtrack"), name: `Video ${existing.length + 2}`, muted: false, hidden: false, clips: [] };
+}
+
+const overlayPlacement = (c: OverlayClip): PlacedClip => ({ clip: c, index: -1, start: c.start, end: overlayEnd(c), transIn: 0, transOut: 0 });
+
+function makeAudioClip(m: MediaItem, start: number): AudioClip {
+  return {
+    id: uid("aclip"),
+    mediaId: m.id,
+    name: m.name,
+    src: m.src,
+    sourceDuration: m.duration,
+    start: Math.max(0, start),
+    trimIn: 0,
+    trimOut: m.duration,
+    volume: 1,
+    muted: false,
+    fadeIn: 0,
+    fadeOut: 0,
+    speed: 1,
+    keepPitch: true,
+    fx: { ...DEFAULT_AUDIO_FX },
+    peaks: m.peaks,
+  };
+}
+
+function makeTrack(kind: AudioTrackKind, existing: AudioTrack[]): AudioTrack {
+  const n = existing.filter((t) => t.kind === kind).length + 1;
+  return { id: uid("track"), kind, name: `${kind === "music" ? "Music" : "Audio"} ${n}`, muted: false, clips: [] };
 }
 
 type ExportState =
@@ -79,7 +137,7 @@ type ExportState =
 interface AudioRig {
   ctx: AudioContext;
   dest: MediaStreamAudioDestinationNode;
-  gains: Map<string, GainNode>;
+  chains: Map<string, FxChain>;
   routed: WeakSet<HTMLMediaElement>;
 }
 
@@ -89,7 +147,7 @@ interface PanelSizes {
   timeline: number;
 }
 const PANELS_KEY = "fucuflow_vedit_panels";
-const DEFAULT_PANELS: PanelSizes = { media: 240, inspector: 340, timeline: 180 };
+const DEFAULT_PANELS: PanelSizes = { media: 240, inspector: 340, timeline: 230 };
 const clampPanels = (p: PanelSizes): PanelSizes => ({
   media: Math.round(Math.min(420, Math.max(170, p.media))),
   inspector: Math.round(Math.min(560, Math.max(280, p.inspector))),
@@ -138,7 +196,15 @@ export function VideoEditStudio() {
   const router = useRouter();
 
   // ---------- project state + history ----------
-  const [project, setProject] = useState<EditProject>({ aspect: "16:9", background: "blur", clips: [] });
+  const [project, setProject] = useState<EditProject>(() => ({
+    aspect: "16:9",
+    background: "blur",
+    clips: [],
+    videoMuted: false,
+    // Fixed id so server and client render the same markup.
+    overlays: [],
+    tracks: [{ ...makeTrack("music", []), id: "track-music-1" }],
+  }));
   const projectRef = useRef(project);
   const pastRef = useRef<EditProject[]>([]);
   const futureRef = useRef<EditProject[]>([]);
@@ -182,15 +248,40 @@ export function VideoEditStudio() {
     setHistoryTick((n) => n + 1);
   }, []);
 
+  /** Updates a visual clip wherever it lives: the main line or an overlay line. */
   const updateClip = useCallback(
     (id: string, fn: (c: EditClip) => EditClip, key: string) =>
-      update((p) => ({ ...p, clips: p.clips.map((c) => (c.id === id ? fn(c) : c)) }), `${key}:${id}`),
+      update(
+        (p) => ({
+          ...p,
+          clips: p.clips.some((c) => c.id === id) ? p.clips.map((c) => (c.id === id ? fn(c) : c)) : p.clips,
+          overlays: p.overlays.map((t) =>
+            t.clips.some((c) => c.id === id) ? { ...t, clips: t.clips.map((c) => (c.id === id ? ({ ...fn(c), start: c.start } as OverlayClip) : c)) } : t
+          ),
+        }),
+        `${key}:${id}`
+      ),
+    [update]
+  );
+
+  const updateAudioClip = useCallback(
+    (id: string, fn: (c: AudioClip) => AudioClip, key: string) =>
+      update(
+        (p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === id ? fn(c) : c)) })) }),
+        `${key}:${id}`
+      ),
     [update]
   );
 
   const layout = useMemo(() => layoutClips(project.clips), [project.clips]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const totalDuration = useMemo(
+    () => projectDuration(layout.duration, project.tracks, project.overlays),
+    [layout.duration, project.tracks, project.overlays]
+  );
+  const totalDurationRef = useRef(totalDuration);
+  totalDurationRef.current = totalDuration;
 
   // ---------- UI state ----------
   const [media, setMedia] = useState<MediaItem[]>([]);
@@ -204,6 +295,22 @@ export function VideoEditStudio() {
 
   const selectedIndex = project.clips.findIndex((c) => c.id === selectedId);
   const selectedClip = selectedIndex >= 0 ? project.clips[selectedIndex] : null;
+  const selectedOverlay = useMemo(() => {
+    for (const t of project.overlays) {
+      const c = t.clips.find((x) => x.id === selectedId);
+      if (c) return { clip: c, track: t };
+    }
+    return null;
+  }, [project.overlays, selectedId]);
+  /** The selected picture clip on any video line. */
+  const selectedVisual: EditClip | null = selectedClip ?? selectedOverlay?.clip ?? null;
+  const selectedAudio = useMemo(() => {
+    for (const t of project.tracks) {
+      const c = t.clips.find((x) => x.id === selectedId);
+      if (c) return { clip: c, track: t };
+    }
+    return null;
+  }, [project.tracks, selectedId]);
 
   // ---------- playback ----------
   const [time, setTime] = useState(0);
@@ -231,21 +338,20 @@ export function VideoEditStudio() {
     });
   }, []);
   const sourcesRef = useRef(new Map<string, MediaSource>());
+  const audioElsRef = useRef(new Map<string, HTMLAudioElement>());
   const rendererRef = useRef<EditRenderer | null>(null);
   const audioRef = useRef<AudioRig | null>(null);
   const renderScaleRef = useRef(PREVIEW_SCALE);
   const exportRef = useRef<{ recorder: MediaRecorder; cancelled: boolean } | null>(null);
 
-  const routeAudio = useCallback((clipId: string, el: HTMLVideoElement) => {
+  const routeAudio = useCallback((clipId: string, el: HTMLMediaElement) => {
     const rig = audioRef.current;
     if (!rig || rig.routed.has(el)) return;
     try {
       const node = rig.ctx.createMediaElementSource(el);
-      const gain = rig.ctx.createGain();
-      node.connect(gain);
-      gain.connect(rig.ctx.destination);
-      gain.connect(rig.dest);
-      rig.gains.set(clipId, gain);
+      const chain = new FxChain(rig.ctx, [rig.ctx.destination, rig.dest]);
+      node.connect(chain.input);
+      rig.chains.set(clipId, chain);
       rig.routed.add(el);
       el.volume = 1;
       el.muted = false;
@@ -258,7 +364,7 @@ export function VideoEditStudio() {
     if (!audioRef.current) {
       try {
         const ctx = new AudioContext();
-        audioRef.current = { ctx, dest: ctx.createMediaStreamDestination(), gains: new Map(), routed: new WeakSet() };
+        audioRef.current = { ctx, dest: ctx.createMediaStreamDestination(), chains: new Map(), routed: new WeakSet() };
       } catch {
         return;
       }
@@ -267,13 +373,42 @@ export function VideoEditStudio() {
     sourcesRef.current.forEach((el, id) => {
       if (el instanceof HTMLVideoElement) routeAudio(id, el);
     });
+    audioElsRef.current.forEach((el, id) => routeAudio(id, el));
   }, [routeAudio]);
+
+  // One <audio> element per audio clip.
+  useEffect(() => {
+    const map = audioElsRef.current;
+    const ids = new Set<string>();
+    project.tracks.forEach((t) =>
+      t.clips.forEach((c) => {
+        ids.add(c.id);
+        if (map.has(c.id)) return;
+        const a = new Audio();
+        a.preload = "auto";
+        a.src = c.src;
+        a.currentTime = c.trimIn;
+        map.set(c.id, a);
+        if (audioRef.current) routeAudio(c.id, a);
+      })
+    );
+    map.forEach((el, id) => {
+      if (ids.has(id)) return;
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+      audioRef.current?.chains.get(id)?.disconnect();
+      audioRef.current?.chains.delete(id);
+      map.delete(id);
+    });
+  }, [project.tracks, routeAudio]);
 
   // Create / dispose one media element per clip.
   useEffect(() => {
     const map = sourcesRef.current;
-    const ids = new Set(project.clips.map((c) => c.id));
-    project.clips.forEach((c) => {
+    const visualClips: EditClip[] = [...project.clips, ...project.overlays.flatMap((t) => t.clips)];
+    const ids = new Set(visualClips.map((c) => c.id));
+    visualClips.forEach((c) => {
       if (map.has(c.id)) return;
       if (c.kind === "image") {
         const img = new Image();
@@ -296,14 +431,14 @@ export function VideoEditStudio() {
         el.removeAttribute("src");
         el.load();
       }
-      audioRef.current?.gains.get(id)?.disconnect();
-      audioRef.current?.gains.delete(id);
+      audioRef.current?.chains.get(id)?.disconnect();
+      audioRef.current?.chains.delete(id);
       map.delete(id);
     });
-  }, [project.clips, routeAudio]);
+  }, [project.clips, project.overlays, routeAudio]);
 
   const seek = useCallback((t: number) => {
-    const d = layoutRef.current.duration;
+    const d = totalDurationRef.current;
     const v = Math.max(0, Math.min(d, t));
     timeRef.current = v;
     playStartRef.current = { wall: performance.now(), t: v };
@@ -316,12 +451,13 @@ export function VideoEditStudio() {
     sourcesRef.current.forEach((el) => {
       if (el instanceof HTMLVideoElement && !el.paused) el.pause();
     });
+    audioElsRef.current.forEach((el) => !el.paused && el.pause());
   }, []);
 
   const play = useCallback(() => {
-    if (!layoutRef.current.placed.length) return;
+    if (totalDurationRef.current <= 0) return;
     ensureAudio();
-    if (timeRef.current >= layoutRef.current.duration - 0.05) timeRef.current = 0;
+    if (timeRef.current >= totalDurationRef.current - 0.05) timeRef.current = 0;
     playStartRef.current = { wall: performance.now(), t: timeRef.current };
     playingRef.current = true;
     setPlaying(true);
@@ -339,11 +475,12 @@ export function VideoEditStudio() {
     let lastUiUpdate = 0;
     const loop = (now: number) => {
       const { placed, duration } = layoutRef.current;
+      const total = totalDurationRef.current;
       const proj = projectRef.current;
       if (playingRef.current) {
         let t = playStartRef.current.t + (now - playStartRef.current.wall) / 1000;
-        if (t >= duration) {
-          t = duration;
+        if (t >= total) {
+          t = total;
           playingRef.current = false;
           setPlaying(false);
           if (exportRef.current) finishExport();
@@ -359,22 +496,18 @@ export function VideoEditStudio() {
 
       // Media sync
       const rig = audioRef.current;
-      placed.forEach((pc) => {
-        const el = sourcesRef.current.get(pc.clip.id);
-        if (!(el instanceof HTMLVideoElement)) return;
-        const c = pc.clip;
-        const gainValue = c.muted ? 0 : c.volume;
-        const gain = rig?.gains.get(c.id);
-        if (gain) gain.gain.value = gainValue;
+      const setGain = (id: string, el: HTMLMediaElement, value: number) => {
+        const chain = rig?.chains.get(id);
+        if (chain) chain.setGain(value);
         else {
-          el.volume = Math.min(1, gainValue);
-          el.muted = c.muted;
+          el.volume = Math.min(1, Math.max(0, value));
+          el.muted = value <= 0;
         }
-        const active = t >= pc.start && t < pc.end;
-        const target = Math.max(c.trimIn, Math.min(c.trimOut - 0.02, c.trimIn + (t - pc.start) * c.speed));
+      };
+      const syncEl = (el: HTMLMediaElement, active: boolean, target: number, rate: number, prerollAt: number | null, rest: number) => {
         if (active) {
           if (isPlaying) {
-            if (el.playbackRate !== c.speed) el.playbackRate = c.speed;
+            if (el.playbackRate !== rate) el.playbackRate = rate;
             if (el.paused) {
               if (Math.abs(el.currentTime - target) > 0.06) el.currentTime = target;
               el.play().catch(() => {});
@@ -387,11 +520,46 @@ export function VideoEditStudio() {
           }
         } else {
           if (!el.paused) el.pause();
-          if (t < pc.start && pc.start - t < 1.5 && !el.seeking && Math.abs(el.currentTime - c.trimIn) > 0.06) {
-            el.currentTime = c.trimIn;
+          if (prerollAt !== null && t < prerollAt && prerollAt - t < 1.5 && !el.seeking && Math.abs(el.currentTime - rest) > 0.06) {
+            el.currentTime = rest;
           }
         }
+      };
+      const applyFx = (id: string, el: HTMLMediaElement, fx: EditClip["fx"], keepPitch: boolean) => {
+        rig?.chains.get(id)?.apply(fx);
+        if (el.preservesPitch !== keepPitch) el.preservesPitch = keepPitch;
+      };
+      placed.forEach((pc) => {
+        const el = sourcesRef.current.get(pc.clip.id);
+        if (!(el instanceof HTMLVideoElement)) return;
+        const c = pc.clip;
+        applyFx(c.id, el, c.fx, c.keepPitch);
+        setGain(c.id, el, proj.videoMuted || c.muted ? 0 : c.volume);
+        const target = Math.max(c.trimIn, Math.min(c.trimOut - 0.02, c.trimIn + (t - pc.start) * c.speed));
+        syncEl(el, t >= pc.start && t < pc.end, target, c.speed, pc.start, c.trimIn);
       });
+      proj.overlays.forEach((track) =>
+        track.clips.forEach((c) => {
+          const el = sourcesRef.current.get(c.id);
+          if (!(el instanceof HTMLVideoElement)) return;
+          applyFx(c.id, el, c.fx, c.keepPitch);
+          setGain(c.id, el, track.muted || track.hidden || c.muted ? 0 : c.volume);
+          const target = Math.max(c.trimIn, Math.min(c.trimOut - 0.02, c.trimIn + (t - c.start) * c.speed));
+          syncEl(el, t >= c.start && t < overlayEnd(c), target, c.speed, c.start, c.trimIn);
+        })
+      );
+      proj.tracks.forEach((track) =>
+        track.clips.forEach((c) => {
+          const el = audioElsRef.current.get(c.id);
+          if (!el) return;
+          const end = audioClipEnd(c);
+          const active = t >= c.start && t < end;
+          applyFx(c.id, el, c.fx, c.keepPitch);
+          setGain(c.id, el, track.muted || c.muted ? 0 : c.volume * audioEnvelope(c, t));
+          const target = Math.max(c.trimIn, Math.min(c.trimOut - 0.02, c.trimIn + (t - c.start) * c.speed));
+          syncEl(el, active, target, c.speed, c.start, c.trimIn);
+        })
+      );
 
       // Draw
       const canvas = canvasRef.current;
@@ -405,7 +573,8 @@ export function VideoEditStudio() {
           canvas.height = h;
         }
         const ctx = canvas.getContext("2d");
-        if (ctx) renderer.render(ctx, w, h, placed, t, proj.background, sourcesRef.current, duration);
+        const overlayPlaced = proj.overlays.filter((tr) => !tr.hidden).flatMap((tr) => tr.clips.map(overlayPlacement));
+        if (ctx) renderer.render(ctx, w, h, placed, t, proj.background, sourcesRef.current, duration, overlayPlaced);
       }
       raf = requestAnimationFrame(loop);
     };
@@ -429,9 +598,36 @@ export function VideoEditStudio() {
   }, [project.aspect]);
 
   // ---------- media import ----------
+  /** Puts audio media on a track (the given one, else the first music track, else a new one). */
+  const addAudioToTrack = useCallback(
+    (items: MediaItem[], at: number, trackId?: string) => {
+      if (!items.length) return null;
+      let firstId: string | null = null;
+      update((p) => {
+        let tracks = p.tracks;
+        let target = tracks.find((t) => t.id === trackId) ?? tracks.find((t) => t.kind === "music") ?? tracks[0];
+        if (!target) {
+          target = makeTrack("music", tracks);
+          tracks = [...tracks, target];
+        }
+        let cursor = at;
+        const newClips = items.map((m) => {
+          const c = makeAudioClip(m, cursor);
+          cursor = audioClipEnd(c);
+          return c;
+        });
+        firstId = newClips[0].id;
+        const tid = target.id;
+        return { ...p, tracks: tracks.map((t) => (t.id === tid ? { ...t, clips: [...t.clips, ...newClips] } : t)) };
+      });
+      return firstId;
+    },
+    [update]
+  );
+
   const importFiles = useCallback(
     async (files: File[], insertAt?: number) => {
-      const usable = files.filter((f) => f.type.startsWith("video/") || f.type.startsWith("image/"));
+      const usable = files.filter(isEditableFile);
       if (!usable.length) return;
       setImporting((n) => n + usable.length);
       const items: MediaItem[] = [];
@@ -446,14 +642,118 @@ export function VideoEditStudio() {
       }
       if (!items.length) return;
       setMedia((prev) => [...prev, ...items]);
-      const newClips = items.map(makeClip);
-      update((p) => {
-        const clips = [...p.clips];
-        clips.splice(insertAt ?? clips.length, 0, ...newClips);
-        return { ...p, clips };
-      });
-      setSelectedId((cur) => cur ?? newClips[0].id);
+      const visual = items.filter((m) => m.kind !== "audio");
+      const audio = items.filter((m) => m.kind === "audio");
+      if (visual.length) {
+        const newClips = visual.map(makeClip);
+        update((p) => {
+          const clips = [...p.clips];
+          clips.splice(insertAt ?? clips.length, 0, ...newClips);
+          return { ...p, clips };
+        });
+        setSelectedId((cur) => cur ?? newClips[0].id);
+      }
+      if (audio.length) {
+        // Music starts at the playhead (0 for a fresh project).
+        const first = addAudioToTrack(audio, timeRef.current);
+        if (!visual.length && first) setSelectedId(first);
+      }
     },
+    [update, addAudioToTrack]
+  );
+
+  /** Adds a media item from the bin: visuals go to the video track, audio to a track at the playhead. */
+  const addMediaItem = useCallback(
+    (m: MediaItem) => {
+      if (m.kind === "audio") {
+        const id = addAudioToTrack([m], timeRef.current);
+        if (id) setSelectedId(id);
+        return;
+      }
+      const c = makeClip(m);
+      update((p) => ({ ...p, clips: [...p.clips, c] }));
+      setSelectedId(c.id);
+    },
+    [addAudioToTrack, update]
+  );
+
+  // ---------- audio tracks ----------
+  const addTrack = useCallback(
+    (kind: AudioTrackKind) => update((p) => ({ ...p, tracks: [...p.tracks, makeTrack(kind, p.tracks)] })),
+    [update]
+  );
+  const removeTrack = useCallback(
+    (id: string) => update((p) => ({ ...p, tracks: p.tracks.filter((t) => t.id !== id) })),
+    [update]
+  );
+  const toggleTrackMute = useCallback(
+    (id: string) => update((p) => ({ ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, muted: !t.muted } : t)) })),
+    [update]
+  );
+  const toggleVideoMute = useCallback(() => update((p) => ({ ...p, videoMuted: !p.videoMuted })), [update]);
+
+  // ---------- extra video lines ----------
+  const addOverlayTrack = useCallback(() => update((p) => ({ ...p, overlays: [...p.overlays, makeOverlayTrack(p.overlays)] })), [update]);
+  const removeOverlayTrack = useCallback(
+    (id: string) => update((p) => ({ ...p, overlays: p.overlays.filter((t) => t.id !== id) })),
+    [update]
+  );
+  const toggleOverlay = useCallback(
+    (id: string, field: "muted" | "hidden") =>
+      update((p) => ({ ...p, overlays: p.overlays.map((t) => (t.id === id ? { ...t, [field]: !t[field] } : t)) })),
+    [update]
+  );
+  const moveOverlayClip = useCallback(
+    (id: string, start: number, trackId: string, key: string) =>
+      update((p) => {
+        let moving: OverlayClip | undefined;
+        p.overlays.forEach((t) => (moving = moving ?? t.clips.find((c) => c.id === id)));
+        if (!moving) return p;
+        const moved = { ...moving, start: Math.max(0, start) };
+        return {
+          ...p,
+          overlays: p.overlays.map((t) => {
+            const clips = t.clips.filter((c) => c.id !== id);
+            return t.id === trackId ? { ...t, clips: [...clips, moved] } : clips.length === t.clips.length ? t : { ...t, clips };
+          }),
+        };
+      }, `omove:${key}`),
+    [update]
+  );
+  const trimOverlayClip = useCallback(
+    (id: string, patch: Partial<Pick<OverlayClip, "trimIn" | "trimOut" | "start">>, key: string) =>
+      update(
+        (p) => ({ ...p, overlays: p.overlays.map((t) => ({ ...t, clips: t.clips.map((c) => (c.id === id ? { ...c, ...patch } : c)) })) }),
+        `otrim:${key}`
+      ),
+    [update]
+  );
+  const dropOnOverlay = useCallback(
+    (mediaId: string, trackId: string, at: number) => {
+      const m = media.find((x) => x.id === mediaId);
+      if (!m || m.kind === "audio") return;
+      const c = makeOverlayClip(m, at);
+      update((p) => ({ ...p, overlays: p.overlays.map((t) => (t.id === trackId ? { ...t, clips: [...t.clips, c] } : t)) }));
+      setSelectedId(c.id);
+    },
+    [media, update]
+  );
+  /** Moves an audio clip in time and, optionally, to another track. */
+  const moveAudioClip = useCallback(
+    (id: string, start: number, trackId: string, key: string) =>
+      update((p) => {
+        let moving: AudioClip | undefined;
+        p.tracks.forEach((t) => (moving = moving ?? t.clips.find((c) => c.id === id)));
+        if (!moving) return p;
+        const moved = { ...moving, start: Math.max(0, start) };
+        return {
+          ...p,
+          tracks: p.tracks.map((t) => {
+            const clips = t.clips.filter((c) => c.id !== id);
+            return t.id === trackId ? { ...t, clips: [...clips, moved] } : clips.length === t.clips.length ? t : { ...t, clips };
+          }),
+        };
+      }, `amove:${key}`),
     [update]
   );
 
@@ -470,7 +770,8 @@ export function VideoEditStudio() {
   // Warn before leaving with unsaved work.
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (projectRef.current.clips.length) {
+      const p = projectRef.current;
+      if (p.clips.length || p.tracks.some((t) => t.clips.length) || p.overlays.some((t) => t.clips.length)) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -482,11 +783,45 @@ export function VideoEditStudio() {
   // ---------- clip operations ----------
   const clipAtPlayhead = useCallback(() => {
     const t = timeRef.current;
+    const overlays = projectRef.current.overlays;
+    for (let i = overlays.length - 1; i >= 0; i--) {
+      if (overlays[i].hidden) continue;
+      const c = [...overlays[i].clips].reverse().find((x) => t >= x.start && t < overlayEnd(x));
+      if (c) return c.id;
+    }
     const hit = [...layoutRef.current.placed].reverse().find((pc) => t >= pc.start && t < pc.end);
     return hit?.clip.id ?? null;
   }, []);
 
   const splitAtPlayhead = useCallback(() => {
+    if (selectedAudio) {
+      const c = selectedAudio.clip;
+      const local = timeRef.current - c.start;
+      if (local < 0.05 || audioClipLength(c) - local < 0.05) return;
+      const at = c.trimIn + local * c.speed;
+      const a: AudioClip = { ...c, trimOut: at, fadeOut: 0 };
+      const b: AudioClip = { ...c, id: uid("aclip"), start: timeRef.current, trimIn: at, fadeIn: 0 };
+      update((p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => (t.id === selectedAudio.track.id ? { ...t, clips: t.clips.flatMap((x) => (x.id === c.id ? [a, b] : [x])) } : t)),
+      }));
+      setSelectedId(b.id);
+      return;
+    }
+    if (selectedOverlay) {
+      const c = selectedOverlay.clip;
+      const local = timeRef.current - c.start;
+      if (local < 0.1 || overlayEnd(c) - timeRef.current < 0.1) return;
+      const at = c.trimIn + local * c.speed;
+      const a: OverlayClip = { ...c, trimOut: at, animOut: { ...c.animOut, id: "none" } };
+      const b: OverlayClip = { ...c, id: uid("oclip"), start: timeRef.current, trimIn: at, animIn: { ...c.animIn, id: "none" } };
+      update((p) => ({
+        ...p,
+        overlays: p.overlays.map((t) => (t.id === selectedOverlay.track.id ? { ...t, clips: t.clips.flatMap((x) => (x.id === c.id ? [a, b] : [x])) } : t)),
+      }));
+      setSelectedId(b.id);
+      return;
+    }
     const id = selectedId ?? clipAtPlayhead();
     const pc = layoutRef.current.placed.find((p) => p.clip.id === id);
     if (!pc) return;
@@ -502,18 +837,42 @@ export function VideoEditStudio() {
       return { ...p, clips };
     });
     setSelectedId(b.id);
-  }, [selectedId, clipAtPlayhead, update]);
+  }, [selectedId, selectedAudio, selectedOverlay, clipAtPlayhead, update]);
 
   const deleteSelected = useCallback(() => {
     if (!selectedId) return;
+    if (selectedAudio) {
+      update((p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, clips: t.clips.filter((c) => c.id !== selectedId) })) }));
+      setSelectedId(null);
+      return;
+    }
+    if (selectedOverlay) {
+      update((p) => ({ ...p, overlays: p.overlays.map((t) => ({ ...t, clips: t.clips.filter((c) => c.id !== selectedId) })) }));
+      setSelectedId(null);
+      return;
+    }
     const idx = projectRef.current.clips.findIndex((c) => c.id === selectedId);
     update((p) => ({ ...p, clips: p.clips.filter((c) => c.id !== selectedId) }));
     const remaining = projectRef.current.clips;
     setSelectedId(remaining[Math.min(idx, remaining.length - 1)]?.id ?? null);
     if (timeRef.current > layoutClips(remaining).duration) seek(layoutClips(remaining).duration);
-  }, [selectedId, update, seek]);
+  }, [selectedId, selectedAudio, selectedOverlay, update, seek]);
 
   const duplicateSelected = useCallback(() => {
+    if (selectedAudio) {
+      const c = selectedAudio.clip;
+      const copy: AudioClip = { ...c, id: uid("aclip"), start: audioClipEnd(c) };
+      update((p) => ({ ...p, tracks: p.tracks.map((t) => (t.id === selectedAudio.track.id ? { ...t, clips: [...t.clips, copy] } : t)) }));
+      setSelectedId(copy.id);
+      return;
+    }
+    if (selectedOverlay) {
+      const c = selectedOverlay.clip;
+      const copy: OverlayClip = { ...c, id: uid("oclip"), start: overlayEnd(c) };
+      update((p) => ({ ...p, overlays: p.overlays.map((t) => (t.id === selectedOverlay.track.id ? { ...t, clips: [...t.clips, copy] } : t)) }));
+      setSelectedId(copy.id);
+      return;
+    }
     if (!selectedClip) return;
     const copy = { ...selectedClip, id: uid("clip") };
     update((p) => {
@@ -522,28 +881,33 @@ export function VideoEditStudio() {
       return { ...p, clips };
     });
     setSelectedId(copy.id);
-  }, [selectedClip, selectedIndex, update]);
+  }, [selectedClip, selectedIndex, selectedAudio, selectedOverlay, update]);
 
   const applyAll = useCallback(
     (kind: ApplyAllKind) => {
-      if (!selectedClip) return;
+      const src = selectedVisual;
+      if (!src) return;
+      const copyTo = <T extends EditClip>(c: T, i: number, main: boolean): T => {
+        switch (kind) {
+          case "effect":
+            return { ...c, effect: { ...src.effect } };
+          case "adjust":
+            return { ...c, adjust: { ...src.adjust } };
+          case "animation":
+            return { ...c, animIn: { ...src.animIn }, animOut: { ...src.animOut } };
+          case "transition":
+            return !main || i === 0 ? c : { ...c, transition: { ...src.transition } };
+          case "audio":
+            return { ...c, fx: { ...src.fx } };
+        }
+      };
       update((p) => ({
         ...p,
-        clips: p.clips.map((c, i) => {
-          switch (kind) {
-            case "effect":
-              return { ...c, effect: { ...selectedClip.effect } };
-            case "adjust":
-              return { ...c, adjust: { ...selectedClip.adjust } };
-            case "animation":
-              return { ...c, animIn: { ...selectedClip.animIn }, animOut: { ...selectedClip.animOut } };
-            case "transition":
-              return i === 0 ? c : { ...c, transition: { ...selectedClip.transition } };
-          }
-        }),
+        clips: p.clips.map((c, i) => copyTo(c, i, true)),
+        overlays: p.overlays.map((t) => ({ ...t, clips: t.clips.map((c, i) => copyTo(c, i, false)) })),
       }));
     },
-    [selectedClip, update]
+    [selectedVisual, update]
   );
 
   const onInspectorChange = useCallback(
@@ -589,7 +953,7 @@ export function VideoEditStudio() {
       } else if (e.key === "Home") {
         seek(0);
       } else if (e.key === "End") {
-        seek(layoutRef.current.duration);
+        seek(totalDurationRef.current);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -692,7 +1056,8 @@ export function VideoEditStudio() {
   const onStagePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const id = clipAtPlayhead();
-    const clip = projectRef.current.clips.find((c) => c.id === id);
+    const p = projectRef.current;
+    const clip: EditClip | undefined = p.clips.find((c) => c.id === id) ?? p.overlays.flatMap((t) => t.clips).find((c) => c.id === id);
     if (!clip) {
       setSelectedId(null);
       return;
@@ -702,21 +1067,22 @@ export function VideoEditStudio() {
   };
 
   const onStageWheel = (e: React.WheelEvent) => {
-    if (!selectedClip) return;
+    if (!selectedVisual) return;
     const overBox = (e.target as HTMLElement).closest("[data-selection-box]");
     if (!overBox && !e.altKey) return;
-    const s = Math.max(0.1, Math.min(4, selectedClip.transform.scale * (e.deltaY < 0 ? 1.05 : 0.95)));
-    updateClip(selectedClip.id, (c) => ({ ...c, transform: { ...c.transform, scale: +s.toFixed(3) } }), "wheel-scale");
+    const s = Math.max(0.1, Math.min(4, selectedVisual.transform.scale * (e.deltaY < 0 ? 1.05 : 0.95)));
+    updateClip(selectedVisual.id, (c) => ({ ...c, transform: { ...c.transform, scale: +s.toFixed(3) } }), "wheel-scale");
   };
 
   // Selection box geometry (display pixels, relative to the stage box centre).
   const selectionBox = (() => {
-    if (!selectedClip || playing) return null;
-    const pc = layout.placed.find((p) => p.clip.id === selectedClip.id);
+    if (!selectedVisual || playing) return null;
+    if (selectedOverlay?.track.hidden) return null;
+    const pc = selectedOverlay ? overlayPlacement(selectedOverlay.clip) : layout.placed.find((p) => p.clip.id === selectedVisual.id);
     if (!pc || time < pc.start || time >= pc.end) return null;
-    const base = baseBoxSize(selectedClip);
+    const base = baseBoxSize(selectedVisual);
     if (!base) return null;
-    const tf = selectedClip.transform;
+    const tf = selectedVisual.transform;
     return {
       w: base.w * tf.scale,
       h: base.h * tf.scale,
@@ -729,7 +1095,7 @@ export function VideoEditStudio() {
   // ---------- export ----------
   const startExport = useCallback(async () => {
     const canvas = canvasRef.current;
-    if (!canvas || !layoutRef.current.placed.length) return;
+    if (!canvas || totalDurationRef.current <= 0) return;
     pause();
     ensureAudio();
     setExportState({ phase: "rendering" });
@@ -804,7 +1170,8 @@ export function VideoEditStudio() {
     else router.push("/desktop");
   };
 
-  const { duration, placed } = layout;
+  const { placed } = layout;
+  const duration = totalDuration;
   const exporting = exportState.phase === "rendering";
 
   return (
@@ -812,7 +1179,7 @@ export function VideoEditStudio() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="video/*,image/*"
+        accept="video/*,image/*,audio/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -874,7 +1241,7 @@ export function VideoEditStudio() {
         </div>
         <button
           onClick={startExport}
-          disabled={!placed.length || exporting}
+          disabled={duration <= 0 || exporting}
           className="ml-2 inline-flex items-center gap-2 h-9 px-4 rounded-lg bg-gradient-to-r from-[#F26A21] to-[#FF8A4C] text-white text-[13px] font-semibold shadow-lg shadow-orange-500/20 hover:brightness-110 disabled:opacity-40 disabled:shadow-none transition-all"
         >
           <Download className="w-4 h-4" /> Export
@@ -908,7 +1275,7 @@ export function VideoEditStudio() {
                 className="w-full aspect-[4/3] rounded-xl border-2 border-dashed border-white/10 hover:border-white/30 flex flex-col items-center justify-center gap-2 text-slate-400 hover:text-slate-200 transition-colors"
               >
                 <Upload className="w-5 h-5" />
-                <span className="text-xs font-medium">Import videos & photos</span>
+                <span className="text-xs font-medium">Import videos, photos & music</span>
                 <span className="text-[10px] text-slate-500">or drop files here</span>
               </button>
             ) : (
@@ -917,12 +1284,8 @@ export function VideoEditStudio() {
                   <div
                     key={m.id}
                     draggable
-                    onDragStart={(e) => e.dataTransfer.setData("application/x-vedit-media", m.id)}
-                    onDoubleClick={() => {
-                      const c = makeClip(m);
-                      update((p) => ({ ...p, clips: [...p.clips, c] }));
-                      setSelectedId(c.id);
-                    }}
+                    onDragStart={(e) => e.dataTransfer.setData(m.kind === "audio" ? DRAG_AUDIO : DRAG_VISUAL, m.id)}
+                    onDoubleClick={() => addMediaItem(m)}
                     className="group relative aspect-video rounded-lg overflow-hidden bg-slate-800 ring-1 ring-white/10 hover:ring-white/40 cursor-grab"
                     title="Drag to the timeline or double-click to add"
                   >
@@ -930,18 +1293,19 @@ export function VideoEditStudio() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={m.thumb} alt="" className="w-full h-full object-cover" draggable={false} />
                     )}
+                    {m.kind === "audio" && (
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#0f3b36] to-[#123a4a] flex items-center justify-center">
+                        <Music className="w-6 h-6 text-[#5eead4] opacity-80 -mt-3" />
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
                     <div className="absolute bottom-1 left-1.5 right-1.5 flex items-center gap-1 text-[10px] text-white/90">
-                      {m.kind === "image" ? <ImageIcon className="w-3 h-3" /> : <Film className="w-3 h-3" />}
+                      {m.kind === "image" ? <ImageIcon className="w-3 h-3" /> : m.kind === "audio" ? <Music className="w-3 h-3" /> : <Film className="w-3 h-3" />}
                       <span className="truncate flex-1">{m.name}</span>
-                      {m.kind === "video" && <span className="tabular-nums">{formatTime(m.duration).split(".")[0]}</span>}
+                      {m.kind !== "image" && <span className="tabular-nums">{formatTime(m.duration).split(".")[0]}</span>}
                     </div>
                     <button
-                      onClick={() => {
-                        const c = makeClip(m);
-                        update((p) => ({ ...p, clips: [...p.clips, c] }));
-                        setSelectedId(c.id);
-                      }}
+                      onClick={() => addMediaItem(m)}
                       className="absolute top-1 right-1 w-6 h-6 rounded-md bg-black/60 hover:bg-[#F26A21] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all"
                       title="Add to timeline"
                     >
@@ -981,11 +1345,11 @@ export function VideoEditStudio() {
                 className={`block rounded-md shadow-2xl shadow-black/60 ring-1 ring-white/10 ${placed.length ? "cursor-move" : ""}`}
                 style={{ width: stageSize.w, height: stageSize.h }}
               />
-              {selectionBox && selectedClip && (
+              {selectionBox && selectedVisual && (
                 <div className="absolute inset-0 pointer-events-none overflow-visible">
                   <div
                     data-selection-box
-                    onPointerDown={(e) => e.button === 0 && startMove(e, selectedClip)}
+                    onPointerDown={(e) => e.button === 0 && startMove(e, selectedVisual)}
                     className="absolute pointer-events-auto cursor-move outline outline-1 outline-[#F26A21] shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
                     style={{
                       left: selectionBox.cx,
@@ -998,7 +1362,7 @@ export function VideoEditStudio() {
                     {/* rotate handle */}
                     <div className="absolute left-1/2 -top-7 w-px h-7 bg-[#F26A21] -translate-x-1/2" />
                     <div
-                      onPointerDown={(e) => e.button === 0 && startRotate(e, selectedClip)}
+                      onPointerDown={(e) => e.button === 0 && startRotate(e, selectedVisual)}
                       title="Drag to rotate (Shift snaps to 15°)"
                       className="absolute left-1/2 -top-10 w-5 h-5 -translate-x-1/2 rounded-full bg-white border-2 border-[#F26A21] shadow-md cursor-grab active:cursor-grabbing flex items-center justify-center"
                     >
@@ -1015,7 +1379,7 @@ export function VideoEditStudio() {
                     ).map(([pos, cursor]) => (
                       <div
                         key={pos}
-                        onPointerDown={(e) => e.button === 0 && startScale(e, selectedClip)}
+                        onPointerDown={(e) => e.button === 0 && startScale(e, selectedVisual)}
                         title="Drag to scale"
                         className={`absolute ${pos} w-3 h-3 rounded-sm bg-white border-2 border-[#F26A21] shadow-md hover:scale-125 transition-transform`}
                         style={{ cursor }}
@@ -1027,7 +1391,7 @@ export function VideoEditStudio() {
                       className="absolute px-2 py-1 rounded-md bg-black/80 text-white text-[11px] font-semibold tabular-nums -translate-x-1/2 whitespace-nowrap"
                       style={{ left: selectionBox.cx, top: Math.max(4, selectionBox.cy - selectionBox.h / 2 - 64) }}
                     >
-                      {gesture === "scale" ? `${Math.round(selectedClip.transform.scale * 100)}%` : `${Math.round(selectedClip.transform.rotation)}°`}
+                      {gesture === "scale" ? `${Math.round(selectedVisual.transform.scale * 100)}%` : `${Math.round(selectedVisual.transform.rotation)}°`}
                     </div>
                   )}
                 </div>
@@ -1059,7 +1423,7 @@ export function VideoEditStudio() {
             </button>
             <button
               onClick={() => (playing ? pause() : play())}
-              disabled={!placed.length}
+              disabled={duration <= 0}
               className="w-9 h-9 rounded-full bg-white text-slate-900 flex items-center justify-center hover:scale-105 disabled:opacity-40 transition-transform"
               title="Play / Pause (Space)"
             >
@@ -1074,8 +1438,17 @@ export function VideoEditStudio() {
         <ResizeHandle axis="x" onDelta={(d) => resizePanel("inspector", d === null ? null : -d)} />
         {/* Inspector */}
         <aside className="flex-shrink-0 bg-[#0D131B]" style={{ width: panels.inspector }}>
+          {selectedAudio ? (
+            <AudioInspector
+              clip={selectedAudio.clip}
+              track={selectedAudio.track}
+              onChange={(fn, key) => updateAudioClip(selectedAudio.clip.id, fn, key)}
+              onDelete={deleteSelected}
+            />
+          ) : (
           <EditInspector
-            clip={selectedClip}
+            clip={selectedVisual}
+            isOverlay={!!selectedOverlay}
             isFirst={selectedIndex === 0}
             tab={tab}
             onTab={setTab}
@@ -1086,6 +1459,7 @@ export function VideoEditStudio() {
             onAspect={setAspect}
             onBackground={setBackground}
           />
+          )}
         </aside>
       </div>
 
@@ -1093,13 +1467,13 @@ export function VideoEditStudio() {
       <ResizeHandle axis="y" onDelta={(d) => resizePanel("timeline", d === null ? null : -d)} />
       <section className="flex-shrink-0 bg-[#0B1118] flex flex-col" style={{ height: panels.timeline }}>
         <div className="h-10 flex items-center gap-1 px-3 border-b border-white/[0.06]">
-          <ToolButton onClick={splitAtPlayhead} disabled={!placed.length} title="Split at playhead (S)">
+          <ToolButton onClick={splitAtPlayhead} disabled={!placed.length && !selectedAudio} title="Split at playhead (S)">
             <Scissors className="w-4 h-4" /> Split
           </ToolButton>
-          <ToolButton onClick={duplicateSelected} disabled={!selectedClip} title="Duplicate (Ctrl+D)">
+          <ToolButton onClick={duplicateSelected} disabled={!selectedVisual && !selectedAudio} title="Duplicate (Ctrl+D)">
             <Copy className="w-4 h-4" /> Duplicate
           </ToolButton>
-          <ToolButton onClick={deleteSelected} disabled={!selectedClip} title="Delete (Del)">
+          <ToolButton onClick={deleteSelected} disabled={!selectedVisual && !selectedAudio} title="Delete (Del)">
             <Trash2 className="w-4 h-4" /> Delete
           </ToolButton>
           <div className="w-px h-5 bg-white/10 mx-1" />
@@ -1130,6 +1504,27 @@ export function VideoEditStudio() {
             time={time}
             pxPerSec={pxPerSec}
             selectedId={selectedId}
+            tracks={project.tracks}
+            overlays={project.overlays}
+            videoMuted={project.videoMuted}
+            onAddOverlayTrack={addOverlayTrack}
+            onRemoveOverlayTrack={removeOverlayTrack}
+            onToggleOverlay={toggleOverlay}
+            onMoveOverlay={moveOverlayClip}
+            onTrimOverlay={trimOverlayClip}
+            onDropOverlay={dropOnOverlay}
+            onDropAudio={(mediaId, trackId, t) => {
+              const m = media.find((x) => x.id === mediaId);
+              if (!m) return;
+              const id = addAudioToTrack([m], t, trackId);
+              if (id) setSelectedId(id);
+            }}
+            onMoveAudio={moveAudioClip}
+            onTrimAudio={(id, patch, key) => updateAudioClip(id, (c) => ({ ...c, ...patch }), key)}
+            onAddTrack={addTrack}
+            onRemoveTrack={removeTrack}
+            onToggleTrackMute={toggleTrackMute}
+            onToggleVideoMute={toggleVideoMute}
             onSeek={seek}
             onSelect={setSelectedId}
             onSelectTransition={(id) => {
