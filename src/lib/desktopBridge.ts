@@ -341,10 +341,9 @@ export const desktopBridge = {
         const handle = await extWin.showSaveFilePicker({
           suggestedName: defaultName || "FucuFlow-Export.webm",
           types: [
-            {
-              description: "WebM Video (*.webm)",
-              accept: { "video/webm": [".webm"] },
-            },
+            defaultName?.toLowerCase().endsWith(".mp4")
+              ? { description: "MP4 Video (*.mp4)", accept: { "video/mp4": [".mp4"] } }
+              : { description: "WebM Video (*.webm)", accept: { "video/webm": [".webm"] } },
           ],
         });
         const writable = await handle.createWritable();
@@ -361,7 +360,7 @@ export const desktopBridge = {
 
     // Web fallback: trigger browser binary download
     try {
-      const blob = new Blob([buffer], { type: "video/webm" });
+      const blob = new Blob([buffer], { type: defaultName?.toLowerCase().endsWith(".mp4") ? "video/mp4" : "video/webm" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;

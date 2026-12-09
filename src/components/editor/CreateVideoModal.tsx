@@ -18,7 +18,18 @@ import {
   AlertCircle,
   Loader2,
   Sliders,
+  Scissors,
+  ArrowLeft,
+  ChevronRight,
+  Sparkles,
+  Wand2,
+  Layers,
+  SlidersHorizontal,
+  Film,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { setPendingEdit } from "@/lib/videoEdit/media";
+import { EditAspect } from "@/types/videoEdit";
 import { TbThumbUp, TbVideoPlus } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { AspectRatio } from "@/types/editor";
@@ -58,9 +69,17 @@ export function CreateVideoModal({
   const [keyFeedback, setKeyFeedback] = useState<{ success: boolean; message: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const editInputRef = useRef<HTMLInputElement | null>(null);
+  const router = useRouter();
+  const [step, setStep] = useState<"choose" | "edit" | "record">("choose");
+  const [editAspect, setEditAspect] = useState<EditAspect>("16:9");
+  const [editFiles, setEditFiles] = useState<File[]>([]);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
+      setStep("choose");
+      setEditFiles([]);
       setAiConfig(aiAgentService.loadConfig());
       setKeyFeedback(null);
       setQuickApiKey("");
@@ -115,6 +134,18 @@ export function CreateVideoModal({
     onClose();
   };
 
+  const addEditFiles = (list: FileList | null) => {
+    if (!list) return;
+    const picked = Array.from(list).filter((f) => f.type.startsWith("video/") || f.type.startsWith("image/"));
+    setEditFiles((prev) => [...prev, ...picked]);
+  };
+
+  const handleOpenEditor = () => {
+    setPendingEdit(editFiles, editAspect);
+    onClose();
+    router.push("/video-edit");
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file && onUploadVideo) {
@@ -137,15 +168,28 @@ export function CreateVideoModal({
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-white/[0.08] bg-slate-50/80 dark:bg-white/[0.02]">
           <div className="flex items-center gap-3">
+            {step !== "choose" && (
+              <button
+                onClick={() => setStep("choose")}
+                aria-label="Back"
+                className="p-1.5 -ml-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
             <div className="w-9 h-9 rounded-xl bg-select/10 border border-select/25 flex items-center justify-center text-select shadow-xs">
               <TbVideoPlus className="w-5 h-5 text-select" />
             </div>
             <div>
               <h2 id="create-video-title" className="text-base font-bold text-slate-900 dark:text-white">
-                Create New Video
+                {step === "edit" ? "Edit a Video" : step === "record" ? "Record Your Screen" : "Create New Video"}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Choose recording with auto effects or connect your AI API key
+                {step === "edit"
+                  ? "Import clips, then add effects, animations, transitions and adjustments"
+                  : step === "record"
+                  ? "Record with auto effects or connect your AI API key"
+                  : "What would you like to do?"}
               </p>
             </div>
           </div>
@@ -158,7 +202,158 @@ export function CreateVideoModal({
           </button>
         </div>
 
-        {/* Modal Body */}
+        {/* STEP 1: choose Edit or Record */}
+        {step === "choose" && (
+          <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setStep("edit")}
+              className="group text-left rounded-2xl border border-slate-200 dark:border-white/10 bg-gradient-to-br from-orange-500/[0.08] via-transparent to-transparent hover:border-orange-400/60 dark:hover:border-orange-400/50 p-5 transition-all hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#F26A21] to-[#FF9A5C] flex items-center justify-center text-white shadow-lg shadow-orange-500/20 mb-4">
+                <Scissors className="w-5 h-5" />
+              </div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Edit Video</h3>
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                Cut and arrange your clips with effects, animations, transitions, transform and color adjustments.
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-4">
+                {[
+                  { icon: Sparkles, label: "Effects" },
+                  { icon: Wand2, label: "Animation" },
+                  { icon: Layers, label: "Transitions" },
+                  { icon: SlidersHorizontal, label: "Adjust" },
+                ].map(({ icon: Icon, label }) => (
+                  <span key={label} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
+                    <Icon className="w-3 h-3" /> {label}
+                  </span>
+                ))}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStep("record")}
+              className="group text-left rounded-2xl border border-slate-200 dark:border-white/10 bg-gradient-to-br from-rose-500/[0.07] via-transparent to-transparent hover:border-rose-400/60 dark:hover:border-rose-400/50 p-5 transition-all hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-rose-500 to-rose-400 flex items-center justify-center text-white shadow-lg shadow-rose-500/20 mb-4">
+                <Video className="w-5 h-5" />
+              </div>
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Record</h3>
+                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                Record your screen with automatic 3D camera zooms, webcam and AI-assisted effects.
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-4">
+                {[
+                  { icon: Monitor, label: "Screen" },
+                  { icon: Camera, label: "Webcam" },
+                  { icon: Zap, label: "Auto FX" },
+                ].map(({ icon: Icon, label }) => (
+                  <span key={label} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300">
+                    <Icon className="w-3 h-3" /> {label}
+                  </span>
+                ))}
+              </div>
+            </button>
+          </div>
+        )}
+
+        {/* STEP 2a: Edit setup */}
+        {step === "edit" && (
+          <div className="p-6 overflow-y-auto space-y-5">
+            <div>
+              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1.5">Canvas size</label>
+              <div className="grid grid-cols-4 gap-1.5 bg-slate-100 dark:bg-black/30 p-1 rounded-lg border border-slate-200 dark:border-white/10">
+                {(["16:9", "9:16", "1:1", "4:5"] as EditAspect[]).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setEditAspect(r)}
+                    className={`py-1.5 rounded-md text-[11px] font-semibold transition-all ${
+                      editAspect === r ? "bg-select text-onselect shadow-xs" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <input
+              ref={editInputRef}
+              type="file"
+              accept="video/*,image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                addEditFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <div
+              onClick={() => editInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFiles(true);
+              }}
+              onDragLeave={() => setIsDraggingFiles(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingFiles(false);
+                addEditFiles(e.dataTransfer.files);
+              }}
+              className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 flex flex-col items-center justify-center text-center transition-colors ${
+                isDraggingFiles
+                  ? "border-orange-400 bg-orange-500/[0.06]"
+                  : "border-slate-300 dark:border-white/15 hover:border-slate-400 dark:hover:border-white/30 bg-slate-50/50 dark:bg-white/[0.02]"
+              }`}
+            >
+              <div className="w-12 h-12 rounded-full bg-slate-200/70 dark:bg-white/[0.06] flex items-center justify-center mb-3">
+                <Upload className="w-5 h-5 text-slate-500 dark:text-slate-300" />
+              </div>
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Drop videos or photos here</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">or click to browse — you can add more inside the editor</p>
+            </div>
+
+            {editFiles.length > 0 && (
+              <ul className="space-y-1.5 max-h-40 overflow-y-auto">
+                {editFiles.map((f, i) => (
+                  <li key={`${f.name}-${i}`} className="flex items-center gap-2.5 px-3 py-2 rounded-lg bg-slate-100 dark:bg-white/[0.04] text-xs">
+                    <Film className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                    <span className="flex-1 truncate text-slate-700 dark:text-slate-200">{f.name}</span>
+                    <span className="text-slate-400 tabular-nums">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
+                    <button
+                      onClick={() => setEditFiles((prev) => prev.filter((_, j) => j !== i))}
+                      aria-label={`Remove ${f.name}`}
+                      className="p-0.5 rounded text-slate-400 hover:text-rose-500"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <Button
+              variant="primary"
+              size="md"
+              className="w-full font-bold"
+              onClick={handleOpenEditor}
+              leftIcon={<Scissors className="w-4 h-4" />}
+            >
+              {editFiles.length ? `Open Editor with ${editFiles.length} file${editFiles.length > 1 ? "s" : ""}` : "Open Empty Editor"}
+            </Button>
+          </div>
+        )}
+
+        {/* STEP 2b: Record (existing options) */}
+        {step === "record" && (
         <div className="p-6 overflow-y-auto space-y-5">
           {/* OPTION 1: RECORD WITH AUTO EFFECT (Primary Card) */}
           <div className="relative rounded-2xl border-2 border-select/60 bg-gradient-to-b from-select/[0.04] to-transparent p-5 space-y-4 shadow-sm">
@@ -413,6 +608,7 @@ export function CreateVideoModal({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );
