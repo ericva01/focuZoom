@@ -82,10 +82,64 @@ export interface ClipAdjust {
   fade: number; // 0..100 (lifted blacks)
 }
 
+export interface TextStyle {
+  content: string;
+  fontFamily: string;
+  size: number; // project px (short side of the canvas = 1080)
+  weight: number; // 100..900
+  italic: boolean;
+  color: string;
+  align: "left" | "center" | "right";
+  lineHeight: number; // multiple of size
+  letterSpacing: number; // project px
+  wrapWidth: number; // project px, longest line before wrapping
+  strokeColor: string;
+  strokeWidth: number; // project px, 0 = no outline
+  shadow: boolean;
+  /** Filled box behind the text. */
+  box: { enabled: boolean; color: string; opacity: number; padding: number; radius: number };
+}
+
+export interface ShapeStyle {
+  color: string;
+  w: number; // project px
+  h: number; // project px
+  radius: number; // project px
+  strokeColor: string;
+  strokeWidth: number; // project px, 0 = no outline
+}
+
+export const DEFAULT_TEXT: TextStyle = {
+  content: "Your text",
+  fontFamily: "Arial",
+  size: 96,
+  weight: 700,
+  italic: false,
+  color: "#ffffff",
+  align: "center",
+  lineHeight: 1.25,
+  letterSpacing: 0,
+  wrapWidth: 1600,
+  strokeColor: "#000000",
+  strokeWidth: 0,
+  shadow: true,
+  box: { enabled: false, color: "#000000", opacity: 0.7, padding: 32, radius: 16 },
+};
+
+export const DEFAULT_SHAPE: ShapeStyle = {
+  color: "#F26A21",
+  w: 700,
+  h: 300,
+  radius: 0,
+  strokeColor: "#ffffff",
+  strokeWidth: 0,
+};
+
 export interface EditClip {
   id: string;
   mediaId: string;
-  kind: "video" | "image";
+  /** "text" and "shape" clips are drawn by the editor and only live on extra video lines. */
+  kind: "video" | "image" | "text" | "shape";
   name: string;
   src: string;
   thumb?: string;
@@ -105,7 +159,11 @@ export interface EditClip {
   /** Effects applied to the clip's own sound. */
   fx: AudioFx;
   keepPitch: boolean;
+  text?: TextStyle;
+  shape?: ShapeStyle;
 }
+
+export const isGraphic = (c: EditClip) => c.kind === "text" || c.kind === "shape";
 
 /** A clip on an extra video line: placed freely in time and drawn above the main video. */
 export interface OverlayClip extends EditClip {

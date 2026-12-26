@@ -12,7 +12,9 @@ import {
   Music,
   Plus,
   Sparkles,
+  Square,
   Trash2,
+  Type,
   Volume2,
   VolumeX,
   Wand2,
@@ -121,6 +123,13 @@ const Waveform = memo(function Waveform({
     </svg>
   );
 });
+
+const CLIP_ICONS: Record<EditClip["kind"], typeof Film> = { video: Film, image: ImageIcon, text: Type, shape: Square };
+
+function ClipIcon({ kind }: { kind: EditClip["kind"] }) {
+  const Icon = CLIP_ICONS[kind];
+  return <Icon className="w-3 h-3 flex-shrink-0" />;
+}
 
 function TrackHeader({
   icon: Icon,
@@ -528,7 +537,7 @@ export function EditTimeline({
                     width: Math.max(14, len * pxPerSec),
                     top: 6,
                     height: VIDEO_H - 12,
-                    backgroundColor: "#241d3d",
+                    backgroundColor: c.shape?.color ?? (c.text ? "#1e3a5f" : "#241d3d"),
                     backgroundImage: c.thumb ? `url(${c.thumb})` : undefined,
                     backgroundSize: "auto 100%",
                     backgroundRepeat: "repeat-x",
@@ -537,8 +546,8 @@ export function EditTimeline({
                 >
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/10 to-black/30" />
                   <div className="absolute top-1 left-3 right-3 flex items-center gap-1 text-[10px] font-semibold text-white/95 pointer-events-none">
-                    {c.kind === "image" ? <ImageIcon className="w-3 h-3 flex-shrink-0" /> : <Film className="w-3 h-3 flex-shrink-0" />}
-                    <span className="truncate">{c.name}</span>
+                    <ClipIcon kind={c.kind} />
+                    <span className="truncate">{c.text ? c.text.content.trim() || "Empty text" : c.name}</span>
                   </div>
                   <div className="absolute bottom-1 left-3 right-3 flex items-center gap-1.5 text-[10px] text-white/80 pointer-events-none">
                     <span className="tabular-nums">{len.toFixed(1)}s</span>

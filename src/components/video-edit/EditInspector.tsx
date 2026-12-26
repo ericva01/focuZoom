@@ -73,7 +73,7 @@ interface Props {
 
 // ---------- small building blocks ----------
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="space-y-3">
       <div className="flex items-center justify-between">
@@ -85,7 +85,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-function SmallButton({ onClick, children, title }: { onClick: () => void; children: ReactNode; title?: string }) {
+export function SmallButton({ onClick, children, title }: { onClick: () => void; children: ReactNode; title?: string }) {
   return (
     <button
       type="button"
@@ -146,7 +146,7 @@ export function Slider({
   );
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+export function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
@@ -204,7 +204,7 @@ function Thumb({ clip, filter }: { clip: EditClip; filter?: string }) {
 }
 
 // Animated previews for animation and transition cards (played on hover).
-const PREVIEW_CSS = `
+export const PREVIEW_CSS = `
 .vedit-range::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:9999px;background:#fff;box-shadow:0 0 0 3px rgba(242,106,33,.35),0 2px 6px rgba(0,0,0,.4);cursor:grab}
 .vedit-range::-moz-range-thumb{width:14px;height:14px;border-radius:9999px;background:#fff;border:none;box-shadow:0 0 0 3px rgba(242,106,33,.35)}
 .vedit-range:active::-webkit-slider-thumb{cursor:grabbing;transform:scale(1.1)}
@@ -270,7 +270,7 @@ const TRANS_KEY: Record<TransitionId, string> = {
   spin: "vt-spin",
 };
 
-function AnimationGrid({
+export function AnimationGrid({
   value,
   onPick,
   out,
@@ -824,7 +824,7 @@ function VolumeSection({
   );
 }
 
-function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
+export function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" onClick={() => onChange(!value)} className="w-full flex items-center gap-3 text-left group">
       <div className="flex-1 min-w-0">
