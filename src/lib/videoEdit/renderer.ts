@@ -8,9 +8,11 @@ import {
   ClipAdjust,
   EditClip,
   EFFECTS,
+  isGraphic,
   PlacedClip,
   TransitionId,
 } from "@/types/videoEdit";
+import { PROJECT_SHORT_SIDE, rasterizeGraphic } from "./graphics";
 
 export type MediaSource = HTMLVideoElement | HTMLImageElement;
 
@@ -327,17 +329,30 @@ export class EditRenderer {
     tr: TransitionDraw | null
   ) {
     const clip = pc.clip;
-    const src = sources.get(clip.id);
-    if (!src || !sourceReady(src)) return;
-    const { w: sw, h: sh } = sourceSize(src);
+    let picture = this.frame;
+    let dw: number;
+    let dh: number;
+    if (isGraphic(clip)) {
+      // Text and boxes are drawn at their final size, so they stay sharp when scaled up.
+      const unit = Math.min(W, H) / PROJECT_SHORT_SIDE;
+      const raster = rasterizeGraphic(clip, unit * clip.transform.scale);
+      if (!raster) return;
+      picture = raster.canvas;
+      dw = raster.w * unit;
+      dh = raster.h * unit;
+    } else {
+      const src = sources.get(clip.id);
+      if (!src || !sourceReady(src)) return;
+      const { w: sw, h: sh } = sourceSize(src);
 
-    // Base size of the clip on the stage (fit), before user scale.
-    const k = clip.transform.fit === "cover" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
-    const dw = Math.max(2, Math.round(sw * k));
-    const dh = Math.max(2, Math.round(sh * k));
+      // Base size of the clip on the stage (fit), before user scale.
+      const k = clip.transform.fit === "cover" ? Math.max(W / sw, H / sh) : Math.min(W / sw, H / sh);
+      dw = Math.max(2, Math.round(sw * k));
+      dh = Math.max(2, Math.round(sh * k));
 
-    // Render the clip itself (adjustments + effect) into the frame canvas.
-    this.renderFrame(clip, src, dw, dh, t - pc.start, Math.min(W, H) / 1080);
+      // Render the clip itself (adjustments + effect) into the frame canvas.
+      this.renderFrame(clip, src, dw, dh, t - pc.start, Math.min(W, H) / 1080);
+    }
 
     // Motion: in/out animation, motion effects, transition.
     let m = identity();
@@ -379,7 +394,7 @@ export class EditRenderer {
     ctx.scale(s * (tf.flipH ? -1 : 1), s * (tf.flipV ? -1 : 1));
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(this.frame, -dw / 2, -dh / 2, dw, dh);
+    ctx.drawImage(picture, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
   }
 

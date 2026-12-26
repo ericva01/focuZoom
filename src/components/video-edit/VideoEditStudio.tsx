@@ -19,6 +19,8 @@ import {
   SkipForward,
   Trash2,
   Undo2,
+  Type,
+  Square,
   Upload,
   X,
   ZoomIn,
@@ -44,6 +46,9 @@ import {
   VideoTrack,
   BackgroundMode,
   DEFAULT_ADJUST,
+  DEFAULT_SHAPE,
+  DEFAULT_TEXT,
+  isGraphic,
   DEFAULT_TRANSFORM,
   EditAspect,
   EditClip,
@@ -53,10 +58,13 @@ import {
   MediaItem,
 } from "@/types/videoEdit";
 import { EditRenderer, MediaSource } from "@/lib/videoEdit/renderer";
+import { graphicSize } from "@/lib/videoEdit/graphics";
+import { subscribeFonts } from "@/lib/videoEdit/fonts";
 import { FxChain } from "@/lib/videoEdit/audioFx";
 import { formatTime, isEditableFile, loadMediaFile, takePendingEdit, uid } from "@/lib/videoEdit/media";
 import { desktopBridge } from "@/lib/desktopBridge";
 import { ApplyAllKind, AudioInspector, EditInspector, InspectorTab } from "./EditInspector";
+import { GraphicInspector, TEXT_INPUT_ID } from "./GraphicInspector";
 import { DRAG_AUDIO, DRAG_VISUAL, EditTimeline } from "./EditTimeline";
 
 const PREVIEW_SCALE = 0.5;
@@ -93,6 +101,22 @@ function makeOverlayClip(m: MediaItem, start: number): OverlayClip {
     id: uid("oclip"),
     start: Math.max(0, start),
     transform: { ...DEFAULT_TRANSFORM, scale: 0.4, x: 27, y: 24 },
+  };
+}
+
+/** A text or fill-box layer. It sits mid-source so both ends can be stretched on the timeline. */
+function makeGraphicClip(kind: "text" | "shape", start: number, aspect: EditAspect): OverlayClip {
+  const base: MediaItem = { id: "", kind: "image", name: kind === "text" ? "Text" : "Fill box", src: "", duration: 7200, width: 0, height: 0 };
+  return {
+    ...makeClip(base),
+    id: uid("oclip"),
+    kind,
+    start: Math.max(0, start),
+    trimIn: 3600,
+    trimOut: 3600 + IMAGE_DEFAULT_DURATION,
+    ...(kind === "text"
+      ? { text: { ...DEFAULT_TEXT, wrapWidth: Math.round(ASPECT_SIZES[aspect].w * 0.85) } }
+      : { shape: { ...DEFAULT_SHAPE } }),
   };
 }
 
@@ -409,7 +433,7 @@ export function VideoEditStudio() {
     const visualClips: EditClip[] = [...project.clips, ...project.overlays.flatMap((t) => t.clips)];
     const ids = new Set(visualClips.map((c) => c.id));
     visualClips.forEach((c) => {
-      if (map.has(c.id)) return;
+      if (map.has(c.id) || isGraphic(c)) return;
       if (c.kind === "image") {
         const img = new Image();
         img.src = c.src;
@@ -738,6 +762,22 @@ export function VideoEditStudio() {
     },
     [media, update]
   );
+  /** Adds text or a fill box at the playhead, on the top line if it is free there, else on a new line above. */
+  const addGraphic = useCallback(
+    (kind: "text" | "shape") => {
+      pause();
+      const c = makeGraphicClip(kind, timeRef.current, projectRef.current.aspect);
+      update((p) => {
+        const top = p.overlays[p.overlays.length - 1];
+        const free = top && !top.hidden && top.clips.every((x) => overlayEnd(x) <= c.start || x.start >= overlayEnd(c));
+        if (free) return { ...p, overlays: p.overlays.map((t) => (t === top ? { ...t, clips: [...t.clips, c] } : t)) };
+        const track = { ...makeOverlayTrack(p.overlays), name: kind === "text" ? "Text" : "Fill box", clips: [c] };
+        return { ...p, overlays: [...p.overlays, track] };
+      });
+      setSelectedId(c.id);
+    },
+    [pause, update]
+  );
   /** Moves an audio clip in time and, optionally, to another track. */
   const moveAudioClip = useCallback(
     (id: string, start: number, trackId: string, key: string) =>
@@ -888,6 +928,7 @@ export function VideoEditStudio() {
       const src = selectedVisual;
       if (!src) return;
       const copyTo = <T extends EditClip>(c: T, i: number, main: boolean): T => {
+        if (isGraphic(c) && kind !== "animation") return c; // text and boxes have no picture effects or sound
         switch (kind) {
           case "effect":
             return { ...c, effect: { ...src.effect } };
@@ -967,6 +1008,11 @@ export function VideoEditStudio() {
   /** Untransformed size of a clip on the stage, in display pixels (before user scale). */
   const baseBoxSize = useCallback(
     (clip: EditClip) => {
+      if (isGraphic(clip)) {
+        const size = graphicSize(clip);
+        const unit = stageSize.w / ASPECT_SIZES[projectRef.current.aspect].w;
+        return size && { w: size.w * unit, h: size.h * unit };
+      }
       const m = media.find((x) => x.id === clip.mediaId);
       const el = sourcesRef.current.get(clip.id);
       let sw = m?.width ?? 0;
@@ -984,12 +1030,17 @@ export function VideoEditStudio() {
     [media, stageSize.w]
   );
 
-  const trackPointer = (onMove: (ev: PointerEvent) => void, kind: "move" | "scale" | "rotate") => {
+  // Text boxes change size when their font finishes loading.
+  const [, setFontsTick] = useState(0);
+  useEffect(() => subscribeFonts(() => setFontsTick((n) => n + 1)), []);
+
+  const trackPointer = (onMove: (ev: PointerEvent) => void, kind: "move" | "scale" | "rotate", onUp?: () => void) => {
     setGesture(kind);
     const up = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", up);
       setGesture(null);
+      onUp?.();
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", up);
@@ -997,17 +1048,23 @@ export function VideoEditStudio() {
 
   const startMove = (e: React.PointerEvent, clip: EditClip) => {
     e.stopPropagation();
+    let moved = false;
     const x0 = e.clientX;
     const y0 = e.clientY;
     const { x, y } = clip.transform;
     const key = `drag-${Date.now()}`;
     trackPointer((ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true;
       let nx = x + ((ev.clientX - x0) / stageSize.w) * 100;
       let ny = y + ((ev.clientY - y0) / stageSize.h) * 100;
       if (Math.abs(nx) < 1.5) nx = 0; // snap to centre
       if (Math.abs(ny) < 1.5) ny = 0;
       updateClip(clip.id, (c) => ({ ...c, transform: { ...c.transform, x: +nx.toFixed(2), y: +ny.toFixed(2) } }), key);
-    }, "move");
+    }, "move", () => {
+      // A plain click picks whatever is on top there, even through the selected layer.
+      if (!moved) setSelectedId(clipAtPoint(x0, y0)?.id ?? clip.id);
+    });
   };
 
   const boxCenterOnScreen = (clip: EditClip) => {
@@ -1016,6 +1073,57 @@ export function VideoEditStudio() {
       cx: r.left + r.width / 2 + (clip.transform.x / 100) * r.width,
       cy: r.top + r.height / 2 + (clip.transform.y / 100) * r.height,
     };
+  };
+
+  /** Topmost visible clip under a screen point at the playhead. */
+  const clipAtPoint = (px: number, py: number): EditClip | null => {
+    const t = timeRef.current;
+    const p = projectRef.current;
+    const candidates: EditClip[] = [
+      ...[...p.overlays].reverse().flatMap((tr) => (tr.hidden ? [] : [...tr.clips].reverse().filter((c) => t >= c.start && t < overlayEnd(c)))),
+      ...[...layoutRef.current.placed].reverse().filter((pc) => t >= pc.start && t < pc.end).map((pc) => pc.clip),
+    ];
+    return (
+      candidates.find((c) => {
+        const base = baseBoxSize(c);
+        if (!base) return false;
+        const { cx, cy } = boxCenterOnScreen(c);
+        const a = (-c.transform.rotation * Math.PI) / 180;
+        const dx = (px - cx) * Math.cos(a) - (py - cy) * Math.sin(a);
+        const dy = (px - cx) * Math.sin(a) + (py - cy) * Math.cos(a);
+        return Math.abs(dx) <= (base.w * c.transform.scale) / 2 && Math.abs(dy) <= (base.h * c.transform.scale) / 2;
+      }) ?? null
+    );
+  };
+
+  /** Stretches a fill box from one side; the opposite side stays where it is. */
+  const startResize = (e: React.PointerEvent, clip: EditClip, axis: "w" | "h", dir: 1 | -1) => {
+    e.stopPropagation();
+    if (!clip.shape) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const size0 = clip.shape[axis];
+    const { x, y, scale, rotation } = clip.transform;
+    const canvas = ASPECT_SIZES[projectRef.current.aspect];
+    const px = (stageSize.w / canvas.w) * scale; // screen px per box px
+    const a = (rotation * Math.PI) / 180;
+    const ux = (axis === "w" ? Math.cos(a) : -Math.sin(a)) * dir;
+    const uy = (axis === "w" ? Math.sin(a) : Math.cos(a)) * dir;
+    const key = `resize-${Date.now()}`;
+    trackPointer((ev) => {
+      const d = (ev.clientX - x0) * ux + (ev.clientY - y0) * uy;
+      const size = Math.max(10, Math.min(4000, Math.round(size0 + d / px)));
+      const shift = ((size - size0) * scale) / 2;
+      updateClip(
+        clip.id,
+        (c) => ({
+          ...c,
+          shape: c.shape && { ...c.shape, [axis]: size },
+          transform: { ...c.transform, x: +(x + ((shift * ux) / canvas.w) * 100).toFixed(2), y: +(y + ((shift * uy) / canvas.h) * 100).toFixed(2) },
+        }),
+        key
+      );
+    }, "move");
   };
 
   const startScale = (e: React.PointerEvent, clip: EditClip) => {
@@ -1055,9 +1163,7 @@ export function VideoEditStudio() {
   // Clicking the stage outside the selection box picks the clip under the playhead.
   const onStagePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    const id = clipAtPlayhead();
-    const p = projectRef.current;
-    const clip: EditClip | undefined = p.clips.find((c) => c.id === id) ?? p.overlays.flatMap((t) => t.clips).find((c) => c.id === id);
+    const clip = clipAtPoint(e.clientX, e.clientY);
     if (!clip) {
       setSelectedId(null);
       return;
@@ -1165,7 +1271,9 @@ export function VideoEditStudio() {
   };
 
   const goBack = () => {
-    if (projectRef.current.clips.length && !confirm("Leave the editor? Your edit will be lost.")) return;
+    const p = projectRef.current;
+    const hasWork = p.clips.length || p.overlays.some((t) => t.clips.length) || p.tracks.some((t) => t.clips.length);
+    if (hasWork && !confirm("Leave the editor? Your edit will be lost.")) return;
     if (window.history.length > 1) router.back();
     else router.push("/desktop");
   };
@@ -1350,6 +1458,11 @@ export function VideoEditStudio() {
                   <div
                     data-selection-box
                     onPointerDown={(e) => e.button === 0 && startMove(e, selectedVisual)}
+                    onDoubleClick={() => {
+                      const input = document.getElementById(TEXT_INPUT_ID) as HTMLTextAreaElement | null;
+                      input?.focus();
+                      input?.select();
+                    }}
                     className="absolute pointer-events-auto cursor-move outline outline-1 outline-[#F26A21] shadow-[0_0_0_1px_rgba(0,0,0,0.35)]"
                     style={{
                       left: selectionBox.cx,
@@ -1385,6 +1498,23 @@ export function VideoEditStudio() {
                         style={{ cursor }}
                       />
                     ))}
+                    {/* side handles stretch a fill box */}
+                    {selectedVisual.shape &&
+                      (
+                        [
+                          ["w", 1, "-right-[5px] top-1/2 -translate-y-1/2 w-2 h-5 cursor-ew-resize"],
+                          ["w", -1, "-left-[5px] top-1/2 -translate-y-1/2 w-2 h-5 cursor-ew-resize"],
+                          ["h", 1, "-bottom-[5px] left-1/2 -translate-x-1/2 w-5 h-2 cursor-ns-resize"],
+                          ["h", -1, "-top-[5px] left-1/2 -translate-x-1/2 w-5 h-2 cursor-ns-resize"],
+                        ] as const
+                      ).map(([axis, dir, cls]) => (
+                        <div
+                          key={`${axis}${dir}`}
+                          onPointerDown={(e) => e.button === 0 && startResize(e, selectedVisual, axis, dir)}
+                          title="Drag to stretch"
+                          className={`absolute ${cls} rounded-full bg-white border-2 border-[#F26A21] shadow-md`}
+                        />
+                      ))}
                   </div>
                   {gesture && gesture !== "move" && (
                     <div
@@ -1397,7 +1527,7 @@ export function VideoEditStudio() {
                 </div>
               )}
             </div>
-            {!placed.length && (
+            {!placed.length && !project.overlays.some((t) => t.clips.length) && (
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="text-center pointer-events-auto">
                   <button
@@ -1445,6 +1575,8 @@ export function VideoEditStudio() {
               onChange={(fn, key) => updateAudioClip(selectedAudio.clip.id, fn, key)}
               onDelete={deleteSelected}
             />
+          ) : selectedVisual && isGraphic(selectedVisual) ? (
+            <GraphicInspector key={selectedVisual.id} clip={selectedVisual} aspect={project.aspect} onChange={onInspectorChange} />
           ) : (
           <EditInspector
             clip={selectedVisual}
@@ -1467,7 +1599,7 @@ export function VideoEditStudio() {
       <ResizeHandle axis="y" onDelta={(d) => resizePanel("timeline", d === null ? null : -d)} />
       <section className="flex-shrink-0 bg-[#0B1118] flex flex-col" style={{ height: panels.timeline }}>
         <div className="h-10 flex items-center gap-1 px-3 border-b border-white/[0.06]">
-          <ToolButton onClick={splitAtPlayhead} disabled={!placed.length && !selectedAudio} title="Split at playhead (S)">
+          <ToolButton onClick={splitAtPlayhead} disabled={!placed.length && !selectedAudio && !selectedOverlay} title="Split at playhead (S)">
             <Scissors className="w-4 h-4" /> Split
           </ToolButton>
           <ToolButton onClick={duplicateSelected} disabled={!selectedVisual && !selectedAudio} title="Duplicate (Ctrl+D)">
@@ -1479,6 +1611,12 @@ export function VideoEditStudio() {
           <div className="w-px h-5 bg-white/10 mx-1" />
           <ToolButton onClick={() => fileInputRef.current?.click()} title="Add media">
             <Plus className="w-4 h-4" /> Add
+          </ToolButton>
+          <ToolButton onClick={() => addGraphic("text")} title="Add text at the playhead">
+            <Type className="w-4 h-4" /> Text
+          </ToolButton>
+          <ToolButton onClick={() => addGraphic("shape")} title="Add a filled box at the playhead">
+            <Square className="w-4 h-4" fill="currentColor" /> Fill box
           </ToolButton>
           <div className="flex-1" />
           <button onClick={() => setPxPerSec((v) => Math.max(10, v / 1.4))} className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10" title="Zoom out">
