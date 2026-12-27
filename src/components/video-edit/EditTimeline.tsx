@@ -37,6 +37,18 @@ import { formatTime } from "@/lib/videoEdit/media";
 export const DRAG_VISUAL = "application/x-vedit-media";
 export const DRAG_AUDIO = "application/x-vedit-audio";
 
+/** Where a picture clip can go: the main video line, an extra line (its id), or a new line on top. */
+export type VisualTarget = "main" | "new" | (string & {});
+
+/** The video line under a screen point. The ruler stands for "a new line on top". */
+function visualTargetAt(x: number, y: number): VisualTarget | null {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const row = el.closest<HTMLElement>("[data-visual-target]");
+    if (row) return row.dataset.visualTarget!;
+  }
+  return null;
+}
+
 interface Props {
   placed: PlacedClip[];
   duration: number;
@@ -52,6 +64,7 @@ interface Props {
   onMoveOverlay: (id: string, start: number, trackId: string, key: string) => void;
   onTrimOverlay: (id: string, patch: Partial<Pick<OverlayClip, "trimIn" | "trimOut" | "start">>, key: string) => void;
   onDropOverlay: (mediaId: string, trackId: string, time: number) => void;
+  onPlaceVisual: (id: string, target: VisualTarget, start: number) => void;
   onSeek: (t: number) => void;
   onSelect: (id: string | null) => void;
   onSelectTransition: (id: string) => void;
@@ -206,7 +219,7 @@ function Row({
   overlayId?: string;
 }) {
   return (
-    <div className="flex" style={{ height }} data-audio-track={trackId} data-overlay-track={overlayId}>
+    <div className="flex" style={{ height }} data-audio-track={trackId} data-overlay-track={overlayId} data-visual-target={overlayId ?? (trackId ? undefined : "main")}>
       {header}
       <div className="relative flex-1 border-b border-white/[0.04]">{children}</div>
     </div>
@@ -228,6 +241,7 @@ export function EditTimeline({
   onMoveOverlay,
   onTrimOverlay,
   onDropOverlay,
+  onPlaceVisual,
   onSeek,
   onSelect,
   onSelectTransition,
@@ -248,6 +262,10 @@ export function EditTimeline({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [audioDrop, setAudioDrop] = useState<{ trackId: string; time: number } | null>(null);
   const [overlayDrop, setOverlayDrop] = useState<{ trackId: string; time: number } | null>(null);
+
+  // Set while a picture clip is dragged to another line.
+  const [lift, setLift] = useState<{ target: VisualTarget; start: number } | null>(null);
+  const [draggingVisual, setDraggingVisual] = useState(false);
 
   const laneW = Math.max(duration * pxPerSec + PAD * 2 + 240, 600);
   const step = niceStep(pxPerSec);
@@ -343,18 +361,28 @@ export function EditTimeline({
     e.stopPropagation();
     onSelect(pc.clip.id);
     const x0 = e.clientX;
+    const y0 = e.clientY;
     let moved = false;
+    let lifted: { target: VisualTarget; start: number } | null = null;
     let target = pc.index;
     track(
       (ev) => {
-        if (!moved && Math.abs(ev.clientX - x0) < 6) return;
+        if (!moved && Math.abs(ev.clientX - x0) < 6 && Math.abs(ev.clientY - y0) < 6) return;
         moved = true;
-        target = indexAt(xToTime(ev.clientX));
+        setDraggingVisual(true);
+        const line = visualTargetAt(ev.clientX, ev.clientY);
+        const start = Math.max(0, pc.start + (ev.clientX - x0) / pxPerSec);
+        lifted = line && line !== "main" ? { target: line, start } : null;
+        setLift(lifted);
+        target = lifted ? pc.index : indexAt(xToTime(ev.clientX));
         setDrag({ from: pc.index, x: ev.clientX - x0, target });
       },
       () => {
         setDrag(null);
-        if (moved) {
+        setLift(null);
+        setDraggingVisual(false);
+        if (lifted) onPlaceVisual(pc.clip.id, lifted.target, lifted.start);
+        else if (moved) {
           const to = target > pc.index ? target - 1 : target;
           if (to !== pc.index) onReorder(pc.index, to);
         }
@@ -365,7 +393,7 @@ export function EditTimeline({
   // ---- free clips (audio and extra video lines): move in time and between lines of the same kind ----
   const startFreeMove = (
     e: React.PointerEvent,
-    clip: { id: string; start: number },
+    clip: { id: string; start: number; kind?: EditClip["kind"] },
     len: number,
     trackId: string,
     rowAttr: "audioTrack" | "overlayTrack",
@@ -382,6 +410,7 @@ export function EditTimeline({
     const key = `${clip.id}-${Date.now()}`;
     const selector = rowAttr === "audioTrack" ? "[data-audio-track]" : "[data-overlay-track]";
     let moved = false;
+    let lifted: { target: VisualTarget; start: number } | null = null;
     track((ev) => {
       if (!moved && Math.abs(ev.clientX - x0) < 4 && Math.abs(ev.clientY - y0) < 4) return;
       moved = true;
@@ -403,7 +432,19 @@ export function EditTimeline({
         .elementsFromPoint(ev.clientX, ev.clientY)
         .map((el) => (el as HTMLElement).closest?.(selector) as HTMLElement | null)
         .find(Boolean);
+      if (rowAttr === "overlayTrack") {
+        setDraggingVisual(true);
+        // Other lines follow the pointer live; a new line or the main video is only used on release.
+        const line = visualTargetAt(ev.clientX, ev.clientY);
+        const canLift = line === "new" || (line === "main" && (clip.kind === "video" || clip.kind === "image"));
+        lifted = canLift ? { target: line, start: Math.max(0, start) } : null;
+        setLift(lifted);
+      }
       onMove(clip.id, Math.max(0, start), row?.dataset[rowAttr] ?? trackId, key);
+    }, () => {
+      setLift(null);
+      setDraggingVisual(false);
+      if (lifted) onPlaceVisual(clip.id, lifted.target, lifted.start);
     });
   };
 
@@ -458,7 +499,16 @@ export function EditTimeline({
           >
             {formatTime(time)}
           </div>
-          <div className="relative flex-1 bg-[#0B1118] border-b border-white/[0.06] cursor-pointer" onPointerDown={startScrub}>
+          <div className="relative flex-1 bg-[#0B1118] border-b border-white/[0.06] cursor-pointer" data-visual-target="new" onPointerDown={startScrub}>
+            {draggingVisual && (
+              <div
+                className={`absolute inset-0 z-10 flex items-center gap-1.5 pl-4 text-[11px] font-semibold pointer-events-none border border-dashed ${
+                  lift?.target === "new" ? "bg-[#a78bfa] border-white text-slate-900" : "bg-[#241d3d] border-[#a78bfa] text-[#d6c9ff]"
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" /> Drop here to put it on top of everything
+              </div>
+            )}
             {ticks.map((t) => (
               <div key={t} className="absolute top-0 h-full" style={{ left: t * pxPerSec + PAD }}>
                 <div className="w-px h-2 bg-white/25" />
@@ -522,6 +572,7 @@ export function EditTimeline({
                 style={{ left: overlayDrop.time * pxPerSec + PAD, top: 3, height: VIDEO_H - 6 }}
               />
             )}
+            {lift?.target === t.id && <div className="absolute inset-0 bg-[#a78bfa]/20 ring-1 ring-inset ring-[#a78bfa] pointer-events-none" />}
             {t.clips.map((c) => {
               const selected = c.id === selectedId;
               const len = overlayEnd(c) - c.start;
@@ -671,7 +722,8 @@ export function EditTimeline({
               </button>
             );
           })}
-          {(drag || dropIndex !== null) && (
+          {lift?.target === "main" && <div className="absolute inset-0 bg-[#F26A21]/15 ring-1 ring-inset ring-[#F26A21] pointer-events-none" />}
+          {((drag && !lift) || dropIndex !== null) && (
             <div
               className="absolute w-0.5 bg-sky-400 rounded z-[33] pointer-events-none"
               style={{ left: markerX(drag ? drag.target : dropIndex!) - 1, top: 2, height: VIDEO_H - 4 }}

@@ -30,7 +30,7 @@ import {
 import { useRouter } from "next/navigation";
 import { isEditableFile, setPendingEdit } from "@/lib/videoEdit/media";
 import { EditAspect } from "@/types/videoEdit";
-import { TbThumbUp, TbVideoPlus } from "react-icons/tb";
+import { TbVideoPlus } from "react-icons/tb";
 import { Button } from "@/components/ui/Button";
 import { AspectRatio } from "@/types/editor";
 import { aiAgentService } from "@/lib/aiAgentService";
@@ -47,6 +47,10 @@ export interface CreateVideoModalProps {
   onStartBlankProject?: (aspectRatio: AspectRatio) => void;
   onUploadVideo?: (file: File) => void;
   initialAspectRatio?: AspectRatio;
+  /** Which page to open on. */
+  initialStep?: "choose" | "record";
+  /** Preselects animation (true) or normal (false) recording. */
+  initialAutoEffect?: boolean;
 }
 
 export function CreateVideoModal({
@@ -57,9 +61,11 @@ export function CreateVideoModal({
   onStartBlankProject,
   onUploadVideo,
   initialAspectRatio = "16:9",
+  initialStep = "choose",
+  initialAutoEffect = true,
 }: CreateVideoModalProps) {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(initialAspectRatio);
-  const [autoEffect, setAutoEffect] = useState<boolean>(true);
+  const [autoEffect, setAutoEffect] = useState<boolean>(initialAutoEffect);
   const [enableWebcam, setEnableWebcam] = useState<boolean>(false);
 
   // Quick API Key setup state
@@ -78,13 +84,14 @@ export function CreateVideoModal({
 
   useEffect(() => {
     if (isOpen) {
-      setStep("choose");
+      setStep(initialStep);
+      setAutoEffect(initialAutoEffect);
       setEditFiles([]);
       setAiConfig(aiAgentService.loadConfig());
       setKeyFeedback(null);
       setQuickApiKey("");
     }
-  }, [isOpen]);
+  }, [isOpen, initialStep, initialAutoEffect]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -188,7 +195,7 @@ export function CreateVideoModal({
                 {step === "edit"
                   ? "Import clips, then add effects, animations, transitions and adjustments"
                   : step === "record"
-                  ? "Record with auto effects or connect your AI API key"
+                  ? "Choose a normal recording or one with animation"
                   : "What would you like to do?"}
               </p>
             </div>
@@ -247,7 +254,7 @@ export function CreateVideoModal({
                 <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
-                Record your screen with automatic 3D camera zooms, webcam and AI-assisted effects.
+                Record your full screen as it is, or with automatic 3D camera zooms and effects.
               </p>
               <div className="flex flex-wrap gap-1.5 mt-4">
                 {[
@@ -355,27 +362,52 @@ export function CreateVideoModal({
         {/* STEP 2b: Record (existing options) */}
         {step === "record" && (
         <div className="p-6 overflow-y-auto space-y-5">
-          {/* OPTION 1: RECORD WITH AUTO EFFECT (Primary Card) */}
+          {/* OPTION 1: NORMAL OR ANIMATION RECORDING */}
           <div className="relative rounded-2xl border-2 border-select/60 bg-gradient-to-b from-select/[0.04] to-transparent p-5 space-y-4 shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-select flex items-center justify-center text-onselect shadow-md flex-shrink-0">
-                  <Video className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Record Screen + Auto Effect
-                    </h3>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-select text-onselect">
-                      <TbThumbUp className="w-3 h-3" /> Recommended
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    Record your screen and have dynamic 3D camera zooms, smooth dollying, and cinematic focal effects automatically applied when you stop.
-                  </p>
-                </div>
-              </div>
+            <div role="radiogroup" aria-label="Recording type" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                {
+                  animated: false,
+                  icon: Monitor,
+                  title: "Normal record",
+                  text: "Your full screen exactly as it is, with your real cursor. No zooms, no frame.",
+                },
+                {
+                  animated: true,
+                  icon: Wand2,
+                  title: "Animation record",
+                  text: "3D camera zooms follow your clicks, in a studio frame. Added when you stop.",
+                },
+              ].map(({ animated, icon: Icon, title, text }) => {
+                const active = autoEffect === animated;
+                return (
+                  <button
+                    key={title}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setAutoEffect(animated)}
+                    className={`text-left rounded-xl border-2 p-4 transition-colors ${
+                      active
+                        ? "border-select bg-select/10"
+                        : "border-slate-200 dark:border-white/10 hover:border-slate-400 dark:hover:border-white/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                          active ? "bg-select text-onselect" : "bg-slate-200/70 dark:bg-white/[0.06] text-slate-500 dark:text-slate-300"
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      {active && <CheckCircle2 className="w-4 h-4 text-select" />}
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">{text}</p>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Config Controls */}
@@ -422,20 +454,8 @@ export function CreateVideoModal({
                 </div>
               </div>
 
-              {/* Auto Effect & Webcam Toggles */}
+              {/* Webcam toggle */}
               <div className="space-y-2 flex flex-col justify-end">
-                <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-800 dark:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={autoEffect}
-                    onChange={(e) => setAutoEffect(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-select focus:ring-select"
-                  />
-                  <span className="font-semibold flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-select" />
-                    Auto 3D Zooms & Effects
-                  </span>
-                </label>
                 <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
@@ -455,15 +475,16 @@ export function CreateVideoModal({
             <Button
               variant="primary"
               size="md"
-              className="w-full font-bold shadow-md hover:shadow-lg transition-all"
+              className="w-full h-11 font-bold shadow-md hover:shadow-lg transition-all"
               onClick={handleRecordSubmit}
               leftIcon={<Video className="w-4 h-4" />}
             >
-              Start Recording with Auto Effect
+              {autoEffect ? "Start Animation Recording" : "Start Normal Recording"}
             </Button>
           </div>
 
-          {/* OPTION 2: CONNECT WITH AI API KEY */}
+          {/* OPTION 2: CONNECT WITH AI API KEY (only helps animation recordings) */}
+          {autoEffect && (
           <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02] p-5 space-y-3.5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-start gap-3.5">
@@ -568,6 +589,8 @@ export function CreateVideoModal({
               </div>
             )}
           </div>
+
+          )}
 
           {/* OPTION 3: IMPORT VIDEO OR START BLANK */}
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3 text-xs border-t border-slate-200 dark:border-white/[0.08]">

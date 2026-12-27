@@ -42,6 +42,30 @@ import { agentLocalBridge } from "@/lib/agentLocalBridge";
 import { aiAgentService } from "@/lib/aiAgentService";
 import { EditorActionPayload, EditorStateSnapshot } from "@/types/aiAgent";
 
+/** A normal recording: the plain screen, edge to edge. */
+const PLAIN_LOOK: Partial<CanvasConfig> = {
+  fullFrame: true,
+  padding: 0,
+  cornerRadius: 0,
+  shadowIntensity: "none",
+  backgroundType: "solid",
+  solidBackgroundColor: "#000000",
+  showWindowBar: false,
+  showCursor: false, // the real cursor is already in the recording
+  showRipple: false,
+};
+
+/** Puts the studio frame back when an animation recording follows a normal one. */
+const STUDIO_LOOK: Partial<CanvasConfig> = {
+  fullFrame: false,
+  padding: 36,
+  cornerRadius: 20,
+  shadowIntensity: "cinematic",
+  backgroundType: "gradient",
+  solidBackgroundColor: "#1C2733",
+  showCursor: true,
+};
+
 export default function EditorPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -63,7 +87,23 @@ export default function EditorPage() {
   const [isGeneratingDemo, setIsGeneratingDemo] = useState<boolean>(false);
   const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState<boolean>(false);
-  const [autoEffectEnabled, setAutoEffectEnabled] = useState<boolean>(true);
+  const [createModalStep, setCreateModalStep] = useState<"choose" | "record">("choose");
+  // On: animation recording (auto zooms in a studio frame). Off: normal recording (the plain screen).
+  const [autoEffectEnabled, setAutoEffectState] = useState<boolean>(true);
+  // The recorder's callbacks can outlive a render, so they read the mode from here.
+  const autoEffectRef = useRef<boolean>(true);
+  const setAutoEffectEnabled = useCallback((on: boolean) => {
+    autoEffectRef.current = on;
+    setAutoEffectState(on);
+  }, []);
+  const openRecordChooser = useCallback(() => {
+    setCreateModalStep("record");
+    setIsCreateModalOpen(true);
+  }, []);
+  const openCreateModal = useCallback(() => {
+    setCreateModalStep("choose");
+    setIsCreateModalOpen(true);
+  }, []);
   const [autoEffectToast, setAutoEffectToast] = useState<string | null>(null);
   const [isAddMode, setIsAddMode] = useState<boolean>(false);
 
@@ -238,7 +278,7 @@ export default function EditorPage() {
   const screenRecorder = useScreenRecorder({
     enableWebcam,
     webcamDeviceId: selectedCameraId,
-    hideDeviceCursor: config.hideDeviceCursor !== false,
+    hideDeviceCursor: autoEffectEnabled && config.hideDeviceCursor !== false,
     onImportRecording: ({ blobUrl, metadata: recMeta, events: recEvents, webcamBlobUrl, videoBlob, webcamBlob }) => {
       if (videoBlob) videoBlobRef.current = videoBlob;
       if (webcamBlob) webcamBlobRef.current = webcamBlob;
@@ -289,7 +329,7 @@ export default function EditorPage() {
       }
 
       // Automatic Effects Choreography Engine (Auto 3D Zooms & Dynamic Motion)
-      if (autoEffectEnabled) {
+      if (autoEffectRef.current) {
         const smartEvents = generateSmartAutoEffects({
           duration: recDuration,
           cursorTrail: recMeta.cursorTrail,
@@ -305,6 +345,7 @@ export default function EditorPage() {
         // Ensure 3D Cinematic camera engine configurations are active
         setConfig((prev) => ({
           ...prev,
+          ...(prev.fullFrame ? STUDIO_LOOK : {}),
           renderMode: "3d-cinematic",
           zoomEasing: "cubic-out",
           cursorHaloStyle: "expanding-ring",
@@ -313,20 +354,10 @@ export default function EditorPage() {
 
         setAutoEffectToast(`Auto Effect: ${smartEvents.length} dynamic 3D zoom keyframes generated!`);
         setTimeout(() => setAutoEffectToast(null), 5000);
-      } else if (recEvents && recEvents.length > 0) {
-        setEvents(clusterNearbyClicks(recEvents, 0.8, config.defaultZoomScale, recMeta.cursorTrail));
       } else {
-        setEvents([
-          {
-            id: "rec-click-" + Date.now(),
-            timestamp: Math.min(2.0, recDuration * 0.3),
-            x: 0.5,
-            y: 0.5,
-            zoom: config.defaultZoomScale,
-            label: "Center Focus",
-            enabled: true,
-          },
-        ]);
+        setEvents([]);
+        setSelectedEventId(null);
+        setConfig((prev) => ({ ...prev, ...PLAIN_LOOK }));
       }
 
       setTimeout(() => {
@@ -341,7 +372,8 @@ export default function EditorPage() {
 
   // Partial update helper for config
   const handleUpdateConfig = useCallback((updates: Partial<CanvasConfig>) => {
-    setConfig((prev) => ({ ...prev, ...updates }));
+    // Asking for a margin means leaving the edge-to-edge look.
+    setConfig((prev) => ({ ...prev, ...(updates.padding ? { fullFrame: false } : {}), ...updates }));
   }, []);
 
   // Load procedural demo recording
@@ -682,22 +714,8 @@ export default function EditorPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Handle URL creation or auto-record triggers (e.g., from Dashboard or website CTA)
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("create") === "true") {
-      setIsCreateModalOpen(true);
-    }
-    if (params.get("record") === "auto") {
-      setAutoEffectEnabled(true);
-      const timer = setTimeout(() => {
-        screenRecorder.startRecording();
-      }, 700);
-      return () => clearTimeout(timer);
-    }
-  }, [screenRecorder]);
-
+  const startRecordingRef = useRef(screenRecorder.startRecording);
+  startRecordingRef.current = screenRecorder.startRecording;
   const handleStartRecordWithAutoEffect = useCallback(
     async ({
       aspectRatio: ratio,
@@ -715,11 +733,28 @@ export default function EditorPage() {
       setEnableWebcam(withCam);
       setIsCreateModalOpen(false);
       setTimeout(async () => {
-        await screenRecorder.startRecording({ enableWebcam: withCam });
+        // Only animation recordings draw their own cursor; a normal one keeps the real one.
+        await startRecordingRef.current({ enableWebcam: withCam, ...(enableFx ? {} : { hideDeviceCursor: false }) });
       }, 200);
     },
-    [screenRecorder]
+    [setAutoEffectEnabled]
   );
+
+  // Handle URL creation or auto-record triggers (e.g., from Dashboard or website CTA).
+  // Read once on load: the address is rewritten as soon as the project is opened or saved.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("create") === "true") openCreateModal();
+    if (params.get("record") !== "auto") return;
+    const timer = setTimeout(() => {
+      handleStartRecordWithAutoEffect({
+        aspectRatio: (params.get("ratio") as AspectRatio | null) ?? "16:9",
+        autoEffect: params.get("fx") !== "false",
+        enableWebcam: params.get("webcam") === "true",
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [handleStartRecordWithAutoEffect, openCreateModal]);
 
   const handleStartBlankProject = useCallback((ratio: AspectRatio = "16:9") => {
     recordHistory();
@@ -1711,11 +1746,11 @@ export default function EditorPage() {
         isRecording={screenRecorder.isRecording}
         recordingDuration={screenRecorder.recordingDuration}
         clickCount={screenRecorder.clickCount}
-        onStartRecording={screenRecorder.startRecording}
+        onStartRecording={openRecordChooser}
         onStopRecording={screenRecorder.stopRecording}
-        onOpenCreateModal={() => setIsCreateModalOpen(true)}
+        onOpenCreateModal={openCreateModal}
         autoEffectEnabled={autoEffectEnabled}
-        onToggleAutoEffect={() => setAutoEffectEnabled((prev) => !prev)}
+        onToggleAutoEffect={() => setAutoEffectEnabled(!autoEffectEnabled)}
         onOpenAiAgent={() => {
           setIsInspectorCollapsed(false);
           setInspectorActiveTab("ai");
@@ -1873,11 +1908,11 @@ export default function EditorPage() {
               isRecording={screenRecorder.isRecording}
               recordingDuration={screenRecorder.recordingDuration}
               clickCount={screenRecorder.clickCount}
-              onStartRecording={screenRecorder.startRecording}
+              onStartRecording={openRecordChooser}
               onStopRecording={screenRecorder.stopRecording}
-              onOpenCreateModal={() => setIsCreateModalOpen(true)}
+              onOpenCreateModal={openCreateModal}
               autoEffectEnabled={autoEffectEnabled}
-              onToggleAutoEffect={() => setAutoEffectEnabled((prev) => !prev)}
+              onToggleAutoEffect={() => setAutoEffectEnabled(!autoEffectEnabled)}
               availableCameras={screenRecorder.availableCameras}
               enableWebcam={enableWebcam}
               onToggleWebcam={() => {
@@ -2099,6 +2134,8 @@ export default function EditorPage() {
         onStartBlankProject={handleStartBlankProject}
         onUploadVideo={handleFileUpload}
         initialAspectRatio={config.aspectRatio}
+        initialStep={createModalStep}
+        initialAutoEffect={autoEffectEnabled}
       />
 
       {/* Auto Effect Feedback Toast Banner */}

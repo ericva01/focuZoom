@@ -213,6 +213,7 @@ export class EditRenderer {
   private temp2 = makeCanvas();
   private small = makeCanvas(160, 90);
   private grain: HTMLCanvasElement | null = null;
+  private opaque = new WeakMap<HTMLImageElement, boolean>();
 
   private ensure(c: HTMLCanvasElement, w: number, h: number) {
     if (c.width !== w || c.height !== h) {
@@ -266,11 +267,12 @@ export class EditRenderer {
       return;
     }
 
-    // Blurred fill behind letterboxed footage.
+    // Blurred fill behind letterboxed footage. Images with see-through parts (logos, stickers)
+    // sit on the plain background instead of a blur of themselves.
     if (background === "blur") {
       const top = active[active.length - 1];
       const src = sources.get(top.clip.id);
-      if (src && sourceReady(src)) this.drawBlurFill(ctx, src, W, H);
+      if (src && sourceReady(src) && this.isOpaque(src)) this.drawBlurFill(ctx, src, W, H);
     }
 
     let flash: { color: string; amount: number } | null = null;
@@ -304,6 +306,19 @@ export class EditRenderer {
     ctx.restore();
   }
 
+  private isOpaque(src: MediaSource): boolean {
+    if (!(src instanceof HTMLImageElement)) return true;
+    const known = this.opaque.get(src);
+    if (known !== undefined) return known;
+    const c = makeCanvas(32, 32).getContext("2d", { willReadFrequently: true })!;
+    c.drawImage(src, 0, 0, 32, 32);
+    const { data } = c.getImageData(0, 0, 32, 32);
+    let result = true;
+    for (let i = 3; i < data.length && result; i += 4) result = data[i] > 250;
+    this.opaque.set(src, result);
+    return result;
+  }
+
   private drawBlurFill(ctx: CanvasRenderingContext2D, src: MediaSource, W: number, H: number) {
     const { w, h } = sourceSize(src);
     const sw = 96;
@@ -311,6 +326,7 @@ export class EditRenderer {
     this.ensure(this.small, sw, sh);
     const s = this.small.getContext("2d")!;
     const k = Math.max(sw / w, sh / h);
+    s.clearRect(0, 0, sw, sh);
     s.filter = "blur(3px) brightness(0.55) saturate(1.3)";
     s.drawImage(src, (sw - w * k) / 2, (sh - h * k) / 2, w * k, h * k);
     s.filter = "none";
