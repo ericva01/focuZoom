@@ -777,7 +777,7 @@ export function useThreeAnimationEngine(
 
     // Calculate initial camera distance so video occupies ~80-84% by default (or up to 96% at 0px padding)
     const initialPad = Math.max(0, Math.min(120, config.padding ?? 36));
-    const initialFill = 0.96 - (initialPad / 120) * 0.41;
+    const initialFill = config.fullFrame ? 1 : 0.96 - (initialPad / 120) * 0.41;
     const initVFovRad = (45 * Math.PI) / 180;
     const initTanHalfFov = Math.tan(initVFovRad / 2);
     const initialBaseZ = Math.max(
@@ -1243,7 +1243,7 @@ export function useThreeAnimationEngine(
       // 2. Physical 3D Camera Dolly Zoom & Dynamic Viewport Sizing
       const clampedPad = Math.max(0, Math.min(120, curConfig.padding ?? 36));
       // Dynamic fill factor: 0.96 at 0px padding down to 0.55 at 120px padding
-      const targetFill = 0.96 - (clampedPad / 120) * 0.41;
+      const targetFill = curConfig.fullFrame ? 1 : 0.96 - (clampedPad / 120) * 0.41;
 
       const vFovRad = (camera.fov * Math.PI) / 180;
       const tanHalfFov = Math.tan(vFovRad / 2);

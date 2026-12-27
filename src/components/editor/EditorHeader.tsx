@@ -227,7 +227,7 @@ function EditorHeaderBase({
             variant="secondary"
             size="sm"
             onClick={onStartRecording}
-            title={`Record Screen with click logging & ${autoEffectEnabled ? "Auto Effects" : "standard capture"}`}
+            title="Record your screen: normal or with animation"
             className="group"
             leftIcon={
               <Circle className="w-2.5 h-2.5 fill-[#F26A21] text-[#F26A21]" />

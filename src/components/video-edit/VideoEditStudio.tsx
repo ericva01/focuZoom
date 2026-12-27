@@ -19,6 +19,7 @@ import {
   SkipForward,
   Trash2,
   Undo2,
+  BringToFront,
   Type,
   Square,
   Upload,
@@ -37,6 +38,7 @@ import {
   AudioTrackKind,
   audioClipEnd,
   audioClipLength,
+  clipLength,
   audioEnvelope,
   projectDuration,
   DEFAULT_AUDIO_FX,
@@ -65,7 +67,7 @@ import { formatTime, isEditableFile, loadMediaFile, takePendingEdit, uid } from 
 import { desktopBridge } from "@/lib/desktopBridge";
 import { ApplyAllKind, AudioInspector, EditInspector, InspectorTab } from "./EditInspector";
 import { GraphicInspector, TEXT_INPUT_ID } from "./GraphicInspector";
-import { DRAG_AUDIO, DRAG_VISUAL, EditTimeline } from "./EditTimeline";
+import { DRAG_AUDIO, DRAG_VISUAL, EditTimeline, VisualTarget } from "./EditTimeline";
 
 const PREVIEW_SCALE = 0.5;
 
@@ -121,8 +123,11 @@ function makeGraphicClip(kind: "text" | "shape", start: number, aspect: EditAspe
 }
 
 function makeOverlayTrack(existing: VideoTrack[]): VideoTrack {
-  return { id: uid("vtrack"), name: `Video ${existing.length + 2}`, muted: false, hidden: false, clips: [] };
+  return { id: uid("vtrack"), name: `Video ${existing.filter((t) => t.name.startsWith("Video")).length + 2}`, muted: false, hidden: false, clips: [] };
 }
+
+/** The moment to show at time t: at the very end of the edit, its last frame instead of nothing. */
+const visibleTime = (t: number, total: number) => Math.min(t, Math.max(0, total - 0.001));
 
 const overlayPlacement = (c: OverlayClip): PlacedClip => ({ clip: c, index: -1, start: c.start, end: overlayEnd(c), transIn: 0, transOut: 0 });
 
@@ -598,7 +603,7 @@ export function VideoEditStudio() {
         }
         const ctx = canvas.getContext("2d");
         const overlayPlaced = proj.overlays.filter((tr) => !tr.hidden).flatMap((tr) => tr.clips.map(overlayPlacement));
-        if (ctx) renderer.render(ctx, w, h, placed, t, proj.background, sourcesRef.current, duration, overlayPlaced);
+        if (ctx) renderer.render(ctx, w, h, placed, visibleTime(t, total), proj.background, sourcesRef.current, duration, overlayPlaced);
       }
       raf = requestAnimationFrame(loop);
     };
@@ -752,6 +757,39 @@ export function VideoEditStudio() {
       ),
     [update]
   );
+  /** Moves a picture clip to another line: the main video, an existing line, or a new line on top of everything. */
+  const placeVisual = useCallback(
+    (id: string, target: VisualTarget, start: number) =>
+      update((p) => {
+        const main = p.clips.find((c) => c.id === id);
+        const from = p.overlays.find((t) => t.clips.some((c) => c.id === id));
+        const clip = main ?? from?.clips.find((c) => c.id === id);
+        if (!clip) return p;
+        if (target === "main") {
+          if (main || isGraphic(clip)) return p;
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          const { start: _start, ...rest } = clip as OverlayClip;
+          const at = layoutClips(p.clips).placed.findIndex((pc) => start < (pc.start + pc.end) / 2);
+          const clips = [...p.clips];
+          clips.splice(at < 0 ? clips.length : at, 0, rest);
+          return { ...p, clips, overlays: p.overlays.map((t) => (t === from ? { ...t, clips: t.clips.filter((c) => c.id !== id) } : t)) };
+        }
+        const moved: OverlayClip = { ...clip, start: Math.max(0, start), transition: { ...clip.transition, id: "none" } };
+        const clips = main ? p.clips.filter((c) => c.id !== id) : p.clips;
+        let overlays = p.overlays.map((t) => (t === from ? { ...t, clips: t.clips.filter((c) => c.id !== id) } : t));
+        if (target === "new") {
+          // A line this leaves empty would only be clutter.
+          overlays = overlays.filter((t) => t.id !== from?.id || t.clips.length);
+          const name = moved.kind === "text" ? "Text" : moved.kind === "shape" ? "Fill box" : null;
+          const track = makeOverlayTrack(overlays);
+          overlays = [...overlays, { ...track, name: name ?? track.name, clips: [moved] }];
+        } else {
+          overlays = overlays.map((t) => (t.id === target ? { ...t, clips: [...t.clips, moved] } : t));
+        }
+        return { ...p, clips, overlays };
+      }),
+    [update]
+  );
   const dropOnOverlay = useCallback(
     (mediaId: string, trackId: string, at: number) => {
       const m = media.find((x) => x.id === mediaId);
@@ -822,7 +860,7 @@ export function VideoEditStudio() {
 
   // ---------- clip operations ----------
   const clipAtPlayhead = useCallback(() => {
-    const t = timeRef.current;
+    const t = visibleTime(timeRef.current, totalDurationRef.current);
     const overlays = projectRef.current.overlays;
     for (let i = overlays.length - 1; i >= 0; i--) {
       if (overlays[i].hidden) continue;
@@ -922,6 +960,17 @@ export function VideoEditStudio() {
     });
     setSelectedId(copy.id);
   }, [selectedClip, selectedIndex, selectedAudio, selectedOverlay, update]);
+
+  const topTrack = project.overlays[project.overlays.length - 1];
+  const canBringToFront = !!selectedVisual && !(selectedOverlay && selectedOverlay.track.id === topTrack?.id);
+  /** Puts the selected clip above every other layer, at the same time and place. */
+  const bringToFront = () => {
+    if (!selectedVisual || !canBringToFront) return;
+    const start = selectedOverlay?.clip.start ?? layout.placed.find((pc) => pc.clip.id === selectedVisual.id)?.start ?? 0;
+    const end = start + clipLength(selectedVisual);
+    const free = topTrack && !topTrack.hidden && topTrack.clips.every((c) => overlayEnd(c) <= start || c.start >= end);
+    placeVisual(selectedVisual.id, free ? topTrack.id : "new", start);
+  };
 
   const applyAll = useCallback(
     (kind: ApplyAllKind) => {
@@ -1077,7 +1126,7 @@ export function VideoEditStudio() {
 
   /** Topmost visible clip under a screen point at the playhead. */
   const clipAtPoint = (px: number, py: number): EditClip | null => {
-    const t = timeRef.current;
+    const t = visibleTime(timeRef.current, totalDurationRef.current);
     const p = projectRef.current;
     const candidates: EditClip[] = [
       ...[...p.overlays].reverse().flatMap((tr) => (tr.hidden ? [] : [...tr.clips].reverse().filter((c) => t >= c.start && t < overlayEnd(c)))),
@@ -1185,7 +1234,8 @@ export function VideoEditStudio() {
     if (!selectedVisual || playing) return null;
     if (selectedOverlay?.track.hidden) return null;
     const pc = selectedOverlay ? overlayPlacement(selectedOverlay.clip) : layout.placed.find((p) => p.clip.id === selectedVisual.id);
-    if (!pc || time < pc.start || time >= pc.end) return null;
+    const shown = visibleTime(time, totalDuration);
+    if (!pc || shown < pc.start || shown >= pc.end) return null;
     const base = baseBoxSize(selectedVisual);
     if (!base) return null;
     const tf = selectedVisual.transform;
@@ -1608,6 +1658,9 @@ export function VideoEditStudio() {
           <ToolButton onClick={deleteSelected} disabled={!selectedVisual && !selectedAudio} title="Delete (Del)">
             <Trash2 className="w-4 h-4" /> Delete
           </ToolButton>
+          <ToolButton onClick={bringToFront} disabled={!canBringToFront} title="Put the selected clip on top of every other layer">
+            <BringToFront className="w-4 h-4" /> To front
+          </ToolButton>
           <div className="w-px h-5 bg-white/10 mx-1" />
           <ToolButton onClick={() => fileInputRef.current?.click()} title="Add media">
             <Plus className="w-4 h-4" /> Add
@@ -1651,6 +1704,7 @@ export function VideoEditStudio() {
             onMoveOverlay={moveOverlayClip}
             onTrimOverlay={trimOverlayClip}
             onDropOverlay={dropOnOverlay}
+            onPlaceVisual={placeVisual}
             onDropAudio={(mediaId, trackId, t) => {
               const m = media.find((x) => x.id === mediaId);
               if (!m) return;

@@ -1375,7 +1375,7 @@ function EditorInspectorBase({
                     onClick={onStartRecording}
                     leftIcon={<Video className="w-4 h-4" />}
                   >
-                    {autoEffectEnabled ? "Record Screen + Auto Effect" : "Start Screen Recording"}
+                    Record Screen
                   </Button>
 
                   {onOpenCreateModal && (

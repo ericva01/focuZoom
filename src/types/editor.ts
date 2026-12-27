@@ -87,6 +87,8 @@ export interface CanvasConfig {
   customGradientTo: string;
   cornerRadius: number; // 0 to 64px
   padding: number; // 0 to 120px
+  /** The video fills the canvas edge to edge, without the studio frame (normal recordings) */
+  fullFrame?: boolean;
   shadowIntensity: "none" | "subtle" | "cinematic" | "neon";
   showWindowBar: boolean;
 
