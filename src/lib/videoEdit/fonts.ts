@@ -39,7 +39,7 @@ const COMMON_FONTS = [
 // Shipped with the app (globals.css), so they look the same on every device.
 const BUNDLED_FONTS = ["Google Sans", "Kantumruy Pro"];
 
-const loadedFamilies: string[] = [];
+const loadedFonts = new Map<string, Blob>();
 
 const sorted = (names: Iterable<string>) => Array.from(new Set(names)).sort((a, b) => a.localeCompare(b));
 
@@ -70,15 +70,22 @@ export async function listDeviceFonts(): Promise<string[]> {
 }
 
 /** Fonts that work without being installed: loaded from files or shipped with the app. */
-export const getLoadedFonts = () => [...loadedFamilies, ...BUNDLED_FONTS];
+export const getLoadedFonts = () => [...Array.from(loadedFonts.keys()), ...BUNDLED_FONTS];
+
+/** The file behind a font loaded with loadFontFile, so it can be saved with the edit. */
+export const getFontFile = (family: string) => loadedFonts.get(family);
 
 /** Loads a .ttf / .otf / .woff file from the device and returns its family name. */
 export async function loadFontFile(file: File): Promise<string> {
   const family = file.name.replace(/\.[^/.]+$/, "").replace(/["\\,]/g, " ").trim() || "Custom font";
+  await registerFont(family, file);
+  return family;
+}
+
+export async function registerFont(family: string, file: Blob): Promise<void> {
   const face = new FontFace(family, await file.arrayBuffer());
   await face.load();
   document.fonts.add(face);
-  if (!loadedFamilies.includes(family)) loadedFamilies.push(family);
+  loadedFonts.set(family, file);
   bump();
-  return family;
 }

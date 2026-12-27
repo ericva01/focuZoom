@@ -17,6 +17,8 @@ export interface OpenVideoResult {
 export interface SaveDialogResult {
   canceled: boolean;
   filePath?: string;
+  /** Set when saving failed, as opposed to the user cancelling. */
+  error?: string;
 }
 
 export interface DesktopSourceInfo {
@@ -292,15 +294,11 @@ export const desktopBridge = {
         } else {
           const selectedPath = await save({
             defaultPath: defaultName || "FucuFlow-Export.webm",
+            // Only the format the video really has, so it cannot get the wrong ending
             filters: [
-              {
-                name: "WebM Video (*.webm)",
-                extensions: ["webm"],
-              },
-              {
-                name: "MP4 Video (*.mp4)",
-                extensions: ["mp4"],
-              },
+              defaultName?.toLowerCase().endsWith(".mp4")
+                ? { name: "MP4 Video (*.mp4)", extensions: ["mp4"] }
+                : { name: "WebM Video (*.webm)", extensions: ["webm"] },
             ],
           });
           targetPath = selectedPath || undefined;
@@ -314,7 +312,7 @@ export const desktopBridge = {
         return { canceled: false, filePath: targetPath };
       } catch (err) {
         console.error("[DesktopBridge:Tauri] saveExportedVideo failed:", err);
-        return { canceled: true };
+        return { canceled: true, error: err instanceof Error ? err.message : String(err) };
       }
     }
 
