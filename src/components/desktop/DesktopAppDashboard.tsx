@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -34,9 +34,11 @@ import {
   Key,
   Server,
   Zap,
+  Scissors,
 } from "lucide-react";
 import { TbDeviceDesktop, TbRobot } from "react-icons/tb";
 import { getSavedProjects, deleteProject, saveProject, SavedProject } from "@/utils/projectStorage";
+import { deleteEdit, listEdits } from "@/lib/videoEdit/editStorage";
 import { SignInButton, Show, UserButton, ClerkLoaded, ClerkLoading, ClerkFailed } from "@clerk/react";
 import { AspectRatio } from "@/types/editor";
 import { desktopBridge } from "@/lib/desktopBridge";
@@ -222,9 +224,36 @@ export function DesktopAppDashboard() {
     }
   };
 
-  useEffect(() => {
-    setSavedProjects(getSavedProjects());
+  /** Recording projects and video edits together, latest first. */
+  const refreshProjects = useCallback(async () => {
+    const recordings = getSavedProjects();
+    setSavedProjects(recordings);
+    try {
+      const edits = (await listEdits()).map(
+        (e): SavedProject => ({
+          id: e.id,
+          name: e.name,
+          createdAt: e.createdAt,
+          updatedAt: e.updatedAt,
+          duration: Math.round(e.duration * 10) / 10,
+          aspectRatio: e.project.aspect,
+          clipCount: e.clipCount,
+          keyframeCount: 0,
+          thumbnail: e.thumbnail,
+          kind: "edit",
+        })
+      );
+      setSavedProjects([...recordings, ...edits].sort((a, b) => b.updatedAt - a.updatedAt));
+    } catch (err) {
+      console.error("Could not list video edits:", err);
+    }
   }, []);
+
+  useEffect(() => {
+    refreshProjects();
+  }, [refreshProjects]);
+
+  const openProject = (p: SavedProject) => router.push(p.kind === "edit" ? `/video-edit?id=${p.id}` : `/editor?id=${p.id}`);
 
   const handleOpenCreateModal = (aspectRatio: AspectRatio = "16:9") => {
     setCreateModalRatio(aspectRatio);
@@ -341,11 +370,12 @@ export function DesktopAppDashboard() {
     input.click();
   };
 
-  const handleDeleteProject = (id: string, e: React.MouseEvent) => {
+  const handleDeleteProject = async (project: SavedProject, e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirm("Delete this video from your desktop workspace?")) {
-      const updated = deleteProject(id);
-      setSavedProjects(updated);
+      if (project.kind === "edit") await deleteEdit(project.id).catch((err) => console.error("Could not delete the edit:", err));
+      else deleteProject(project.id);
+      refreshProjects();
     }
   };
 
@@ -847,7 +877,7 @@ export function DesktopAppDashboard() {
                     {filteredProjects.slice(0, 6).map((project) => (
                       <div
                         key={project.id}
-                        onClick={() => router.push(`/editor?id=${project.id}`)}
+                        onClick={() => openProject(project)}
                         className={`group relative rounded-2xl border transition-all p-4 cursor-pointer flex items-center justify-between gap-4 shadow-xs ${
                           isLight
                             ? "bg-white border-slate-200 hover:border-select/50 hover:bg-slate-50"
@@ -858,7 +888,7 @@ export function DesktopAppDashboard() {
                           <div className={`w-12 h-12 rounded-xl border flex items-center justify-center text-select flex-shrink-0 group-hover:scale-105 group-hover:bg-select group-hover:text-onselect transition-all ${
                             isLight ? "bg-slate-200 border-select/30" : "bg-[#1C2733] border-white/10"
                           }`}>
-                            <Play className="w-5 h-5 fill-current ml-0.5" />
+                            {project.kind === "edit" ? <Scissors className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
                           </div>
                           <div className="min-w-0">
                             <h4 className={`text-xs font-bold transition-colors truncate ${
@@ -871,14 +901,14 @@ export function DesktopAppDashboard() {
                               <span>·</span>
                               <span>{project.duration}s</span>
                               <span>·</span>
-                              <span>{project.keyframeCount || 1} keyframes</span>
+                              <span>{project.kind === "edit" ? `Edited video · ${project.clipCount} ${project.clipCount === 1 ? "clip" : "clips"}` : `${project.keyframeCount || 1} keyframes`}</span>
                             </div>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-2">
                           <button
-                            onClick={(e) => handleDeleteProject(project.id, e)}
+                            onClick={(e) => handleDeleteProject(project, e)}
                             title="Delete video"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
                           >
@@ -966,7 +996,7 @@ export function DesktopAppDashboard() {
                   {filteredProjects.map((project) => (
                     <div
                       key={project.id}
-                      onClick={() => router.push(`/editor?id=${project.id}`)}
+                      onClick={() => openProject(project)}
                       className={`group rounded-3xl border transition-all p-5 cursor-pointer flex flex-col justify-between space-y-4 shadow-xs ${
                         isLight
                           ? "bg-white border-slate-200 hover:border-select/50 hover:bg-slate-50"
@@ -977,7 +1007,7 @@ export function DesktopAppDashboard() {
                         <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center text-select flex-shrink-0 group-hover:scale-105 group-hover:bg-select group-hover:text-onselect transition-all ${
                           isLight ? "bg-slate-200 border-select/30" : "bg-[#1C2733] border-white/10"
                         }`}>
-                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                          {project.kind === "edit" ? <Scissors className="w-5 h-5" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
                         </div>
                         <span className={`text-[10px] tabular-nums px-2.5 py-1 rounded-full font-bold ${
                           isLight
@@ -997,7 +1027,7 @@ export function DesktopAppDashboard() {
                         <div className={`flex items-center gap-2 text-xs tabular-nums mt-1.5 ${isLight ? "text-slate-500" : "text-slate-400"}`}>
                           <span>{project.duration}s duration</span>
                           <span>·</span>
-                          <span>{project.keyframeCount || 1} keyframes</span>
+                          <span>{project.kind === "edit" ? `Edited video · ${project.clipCount} ${project.clipCount === 1 ? "clip" : "clips"}` : `${project.keyframeCount || 1} keyframes`}</span>
                         </div>
                       </div>
 
@@ -1007,7 +1037,7 @@ export function DesktopAppDashboard() {
                         </span>
                         <div className="flex items-center gap-2">
                           <button
-                            onClick={(e) => handleDeleteProject(project.id, e)}
+                            onClick={(e) => handleDeleteProject(project, e)}
                             title="Delete video"
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
                           >

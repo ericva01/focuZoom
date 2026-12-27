@@ -6,7 +6,7 @@ export interface SavedProject {
   createdAt: number;
   updatedAt: number;
   duration: number;
-  aspectRatio: AspectRatio;
+  aspectRatio: AspectRatio | "4:5";
   clipCount: number;
   keyframeCount: number;
   thumbnail?: string;
@@ -16,6 +16,8 @@ export interface SavedProject {
   clips?: TimelineClip[];
   events?: ClickEvent[];
   localFilePath?: string;
+  /** "edit": made in the video editor and stored by editStorage. Otherwise a recording project. */
+  kind?: "edit";
 }
 
 const STORAGE_KEY = "fucuflow_saved_projects";

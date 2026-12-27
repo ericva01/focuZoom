@@ -30,6 +30,7 @@ import {
   CheckCircle2,
   AlertCircle,
   FolderOpen,
+  Save,
 } from "lucide-react";
 import {
   ASPECT_SIZES,
@@ -61,7 +62,8 @@ import {
 } from "@/types/videoEdit";
 import { EditRenderer, MediaSource } from "@/lib/videoEdit/renderer";
 import { graphicSize } from "@/lib/videoEdit/graphics";
-import { subscribeFonts } from "@/lib/videoEdit/fonts";
+import { getFontFile, registerFont, subscribeFonts } from "@/lib/videoEdit/fonts";
+import { loadEdit, saveEdit } from "@/lib/videoEdit/editStorage";
 import { FxChain } from "@/lib/videoEdit/audioFx";
 import { formatTime, isEditableFile, loadMediaFile, takePendingEdit, uid } from "@/lib/videoEdit/media";
 import { desktopBridge } from "@/lib/desktopBridge";
@@ -160,8 +162,16 @@ function makeTrack(kind: AudioTrackKind, existing: AudioTrack[]): AudioTrack {
 type ExportState =
   | { phase: "idle" }
   | { phase: "rendering" }
-  | { phase: "done"; blob: Blob; url: string; ext: string; savedPath?: string; saving?: boolean }
+  | { phase: "done"; blob: Blob; url: string; ext: string; savedPath?: string; saving?: boolean; saveError?: string }
   | { phase: "error"; message: string };
+
+const hasClips = (p: EditProject) =>
+  p.clips.length > 0 || p.overlays.some((t) => t.clips.length > 0) || p.tracks.some((t) => t.clips.length > 0);
+
+/** Same switch as "auto-save" in the dashboard settings. On unless turned off. */
+const autoSaveOn = () => localStorage.getItem("fucuflow_autosave_enabled") !== "false";
+
+type SaveState = "new" | "unsaved" | "saving" | "saved" | "error";
 
 interface AudioRig {
   ctx: AudioContext;
@@ -321,6 +331,10 @@ export function VideoEditStudio() {
   const [projectName, setProjectName] = useState("My Video");
   const [exportState, setExportState] = useState<ExportState>({ phase: "idle" });
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+  const nameRef = useRef(projectName);
+  nameRef.current = projectName;
 
   const selectedIndex = project.clips.findIndex((c) => c.id === selectedId);
   const selectedClip = selectedIndex >= 0 ? project.clips[selectedIndex] : null;
@@ -626,6 +640,104 @@ export function VideoEditStudio() {
     return () => ro.disconnect();
   }, [project.aspect]);
 
+  // ---------- saving ----------
+  const [saveState, setSaveState] = useState<SaveState>("new");
+  const [opening, setOpening] = useState(false);
+  const openingRef = useRef(false);
+  const editRef = useRef<{ id: string; createdAt: number } | null>(null);
+  const unsavedFilesRef = useRef(new Map<string, Blob>());
+  const savedFontsRef = useRef(new Set<string>());
+  const savedRef = useRef<{ project: EditProject; media: MediaItem[]; name: string } | null>(null);
+  const thumbRef = useRef<string | undefined>(undefined);
+  const saveQueueRef = useRef<Promise<boolean>>(Promise.resolve(true));
+
+  /** Whether there is work that is not stored yet. */
+  const isDirty = useCallback(() => {
+    if (openingRef.current) return false;
+    const last = savedRef.current;
+    if (!last) return hasClips(projectRef.current) || mediaRef.current.length > 0;
+    return last.project !== projectRef.current || last.media !== mediaRef.current || last.name !== nameRef.current;
+  }, []);
+
+  /** Stores the edit on this device. Resolves to false when that failed. */
+  const saveNow = useCallback((): Promise<boolean> => {
+    const run = async () => {
+      if (!isDirty()) return true;
+      const snap = { project: projectRef.current, media: mediaRef.current, name: nameRef.current };
+      const target = editRef.current ?? { id: uid("edit"), createdAt: Date.now() };
+      const files = new Map(unsavedFilesRef.current);
+      const fonts = new Map<string, Blob>();
+      snap.project.overlays.forEach((t) =>
+        t.clips.forEach((c) => {
+          const file = c.text && !savedFontsRef.current.has(c.text.fontFamily) ? getFontFile(c.text.fontFamily) : undefined;
+          if (file) fonts.set(c.text!.fontFamily, file);
+        })
+      );
+      const canvas = canvasRef.current;
+      if (canvas?.width) {
+        try {
+          const small = document.createElement("canvas");
+          small.width = 320;
+          small.height = Math.round((320 * canvas.height) / canvas.width);
+          small.getContext("2d")!.drawImage(canvas, 0, 0, small.width, small.height);
+          thumbRef.current = small.toDataURL("image/jpeg", 0.7);
+        } catch {}
+      }
+      setSaveState("saving");
+      try {
+        await saveEdit(
+          {
+            ...target,
+            name: snap.name.trim() || "My Video",
+            updatedAt: Date.now(),
+            duration: projectDuration(layoutClips(snap.project.clips).duration, snap.project.tracks, snap.project.overlays),
+            clipCount: [snap.project.clips, ...snap.project.overlays.map((t) => t.clips), ...snap.project.tracks.map((t) => t.clips)].flat().length,
+            thumbnail: thumbRef.current,
+            project: snap.project,
+            media: snap.media,
+          },
+          files,
+          fonts
+        );
+      } catch (err) {
+        console.error("Could not save the edit:", err);
+        setSaveState("error");
+        return false;
+      }
+      files.forEach((_, id) => unsavedFilesRef.current.delete(id));
+      fonts.forEach((_, family) => savedFontsRef.current.add(family));
+      savedRef.current = snap;
+      if (!editRef.current) {
+        editRef.current = target;
+        // So a reload opens this edit again. Skipped if the user has already left the page.
+        if (window.location.pathname.includes("/video-edit")) window.history.replaceState(null, "", `?id=${target.id}`);
+        // Ask the browser not to clear it when disk space runs low
+        navigator.storage?.persist?.().catch(() => {});
+      }
+      setSaveState(isDirty() ? "unsaved" : "saved");
+      return true;
+    };
+    saveQueueRef.current = saveQueueRef.current.then(run, run);
+    return saveQueueRef.current;
+  }, [isDirty]);
+
+  // Auto-save shortly after each change.
+  useEffect(() => {
+    if (!isDirty()) return;
+    setSaveState((s) => (s === "error" ? s : "unsaved"));
+    if (!autoSaveOn()) return;
+    const timer = setTimeout(saveNow, 800);
+    return () => clearTimeout(timer);
+  }, [project, media, projectName, isDirty, saveNow]);
+
+  // Leaving with the browser's back button.
+  useEffect(
+    () => () => {
+      if (autoSaveOn()) saveNow();
+    },
+    [saveNow]
+  );
+
   // ---------- media import ----------
   /** Puts audio media on a track (the given one, else the first music track, else a new one). */
   const addAudioToTrack = useCallback(
@@ -662,7 +774,9 @@ export function VideoEditStudio() {
       const items: MediaItem[] = [];
       for (const f of usable) {
         try {
-          items.push(await loadMediaFile(f));
+          const item = await loadMediaFile(f);
+          unsavedFilesRef.current.set(item.id, f);
+          items.push(item);
         } catch (err) {
           console.error(err);
         } finally {
@@ -835,10 +949,49 @@ export function VideoEditStudio() {
     [update]
   );
 
-  // Files chosen in the Create dialog.
+  // Files chosen in the Create dialog, or a saved edit from the dashboard.
   useEffect(() => {
     const pending = takePendingEdit();
-    if (!pending) return;
+    if (!pending) {
+      const id = new URLSearchParams(window.location.search).get("id");
+      if (!id || openingRef.current || editRef.current) return;
+      openingRef.current = true;
+      setOpening(true);
+      loadEdit(id)
+        .then(async (found) => {
+          if (!found) {
+            window.history.replaceState(null, "", window.location.pathname);
+            alert("This edit could not be found. It may have been deleted.");
+            return;
+          }
+          const { edit, fonts } = found;
+          await Promise.all(
+            Array.from(fonts, ([family, file]) =>
+              registerFont(family, file).then(
+                () => savedFontsRef.current.add(family),
+                (err) => console.warn("Could not load font", family, err)
+              )
+            )
+          );
+          editRef.current = { id: edit.id, createdAt: edit.createdAt };
+          thumbRef.current = edit.thumbnail;
+          savedRef.current = { project: edit.project, media: edit.media, name: edit.name };
+          projectRef.current = edit.project;
+          setProject(edit.project);
+          setMedia(edit.media);
+          setProjectName(edit.name);
+          setSaveState("saved");
+        })
+        .catch((err) => {
+          console.error("Could not open the edit:", err);
+          alert("This edit could not be opened.");
+        })
+        .finally(() => {
+          openingRef.current = false;
+          setOpening(false);
+        });
+      return;
+    }
     const p = projectRef.current;
     projectRef.current = { ...p, aspect: pending.aspect };
     setProject(projectRef.current);
@@ -848,15 +1001,14 @@ export function VideoEditStudio() {
   // Warn before leaving with unsaved work.
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      const p = projectRef.current;
-      if (p.clips.length || p.tracks.some((t) => t.clips.length) || p.overlays.some((t) => t.clips.length)) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
+      if (!isDirty()) return;
+      if (autoSaveOn()) saveNow();
+      e.preventDefault();
+      e.returnValue = "";
     };
     window.addEventListener("beforeunload", handler);
     return () => window.removeEventListener("beforeunload", handler);
-  }, []);
+  }, [isDirty, saveNow]);
 
   // ---------- clip operations ----------
   const clipAtPlayhead = useCallback(() => {
@@ -1013,6 +1165,11 @@ export function VideoEditStudio() {
   // ---------- keyboard ----------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveNow();
+        return;
+      }
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" && (e.target as HTMLInputElement).type !== "range") return;
       if (tag === "TEXTAREA") return;
@@ -1048,7 +1205,7 @@ export function VideoEditStudio() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [play, pause, undo, redo, splitAtPlayhead, deleteSelected, duplicateSelected, seek]);
+  }, [play, pause, undo, redo, splitAtPlayhead, deleteSelected, duplicateSelected, seek, saveNow]);
 
   // ---------- direct manipulation in the preview (move / scale / rotate) ----------
   const stageBoxRef = useRef<HTMLDivElement>(null);
@@ -1309,10 +1466,10 @@ export function VideoEditStudio() {
 
   const saveExport = async () => {
     if (exportState.phase !== "done") return;
-    setExportState({ ...exportState, saving: true });
+    setExportState({ ...exportState, saving: true, saveError: undefined });
     const name = `${projectName.trim().replace(/\s+/g, "-").toLowerCase() || "video"}.${exportState.ext}`;
     const result = await desktopBridge.saveExportedVideo(name, await exportState.blob.arrayBuffer());
-    setExportState({ ...exportState, saving: false, savedPath: result.canceled ? undefined : result.filePath ?? name });
+    setExportState({ ...exportState, saving: false, savedPath: result.canceled ? undefined : result.filePath ?? name, saveError: result.error });
   };
 
   const closeExport = () => {
@@ -1320,10 +1477,10 @@ export function VideoEditStudio() {
     setExportState({ phase: "idle" });
   };
 
-  const goBack = () => {
-    const p = projectRef.current;
-    const hasWork = p.clips.length || p.overlays.some((t) => t.clips.length) || p.tracks.some((t) => t.clips.length);
-    if (hasWork && !confirm("Leave the editor? Your edit will be lost.")) return;
+  const goBack = async () => {
+    if (autoSaveOn()) {
+      if (!(await saveNow()) && !confirm("Your edit could not be saved. Leave anyway and lose the changes?")) return;
+    } else if (isDirty() && !confirm("Leave without saving your changes?")) return;
     if (window.history.length > 1) router.back();
     else router.push("/desktop");
   };
@@ -1345,6 +1502,12 @@ export function VideoEditStudio() {
           e.target.value = "";
         }}
       />
+
+      {opening && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center gap-2 bg-[#0A0F15]/90 text-sm text-slate-300">
+          <Loader2 className="w-4 h-4 animate-spin" /> Opening your edit…
+        </div>
+      )}
 
       {/* Header */}
       <header className="h-14 flex items-center gap-3 px-3 border-b border-white/[0.06] bg-[#0D131B]">
@@ -1397,6 +1560,28 @@ export function VideoEditStudio() {
             </button>
           ))}
         </div>
+        <button
+          onClick={saveNow}
+          disabled={saveState === "new" || saveState === "saving" || saveState === "saved"}
+          title={saveState === "error" ? "Could not save. This device may be out of space. Click to try again." : "Save on this device (Ctrl+S)"}
+          aria-live="polite"
+          className={`ml-2 inline-flex items-center gap-2 h-9 px-3 rounded-lg border text-[13px] font-semibold transition-colors ${
+            saveState === "error"
+              ? "border-rose-400/50 text-rose-300 hover:bg-rose-500/10"
+              : "border-white/15 text-slate-200 enabled:hover:bg-white/10 disabled:text-slate-400"
+          }`}
+        >
+          {saveState === "saving" ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : saveState === "saved" ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          ) : saveState === "error" ? (
+            <AlertCircle className="w-4 h-4" />
+          ) : (
+            <Save className="w-4 h-4" />
+          )}
+          {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "error" ? "Not saved" : "Save"}
+        </button>
         <button
           onClick={startExport}
           disabled={duration <= 0 || exporting}
@@ -1792,6 +1977,12 @@ export function VideoEditStudio() {
                 {exportState.savedPath && (
                   <div className="mt-3 flex items-center gap-2 text-xs text-emerald-300 bg-emerald-500/10 rounded-lg px-3 py-2">
                     <FolderOpen className="w-3.5 h-3.5" /> Saved: <span className="truncate">{exportState.savedPath}</span>
+                  </div>
+                )}
+                {exportState.saveError && (
+                  <div className="mt-3 flex items-start gap-2 text-xs text-rose-300 bg-rose-500/10 rounded-lg px-3 py-2">
+                    <AlertCircle className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+                    <span>The video could not be saved: {exportState.saveError}</span>
                   </div>
                 )}
                 <button

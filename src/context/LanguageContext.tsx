@@ -78,7 +78,9 @@ export function LanguageProvider({
         const isDesktopQuery =
           window.location.search.includes("desktop=true") ||
           window.location.search.includes("view=desktop");
-        if (!isDesktopQuery) {
+        // The video editor would lose the files just picked for it if it were loaded twice
+        const isVideoEditor = pathname?.startsWith("/video-edit");
+        if (!isDesktopQuery && !isVideoEditor) {
           const prefix = preferred === "en" ? "/en" : "/kh";
           const cleanPath = pathname || "/";
           let target = `${prefix}/`;
@@ -87,7 +89,7 @@ export function LanguageProvider({
             const withSlash = normalized.endsWith("/") ? normalized : `${normalized}/`;
             target = `${prefix}${withSlash}`;
           }
-          router.replace(target);
+          router.replace(`${target}${window.location.search}${window.location.hash}`);
         }
       }
     }
