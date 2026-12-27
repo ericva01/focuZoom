@@ -235,10 +235,12 @@ export function DesktopAppDashboard() {
     aspectRatio,
     autoEffect,
     enableWebcam,
+    recordMic,
   }: {
     aspectRatio: AspectRatio;
     autoEffect: boolean;
     enableWebcam: boolean;
+    recordMic: boolean;
   }) => {
     const newProj: SavedProject = {
       id: "proj-" + Date.now(),
@@ -257,7 +259,7 @@ export function DesktopAppDashboard() {
       },
     };
     saveProject(newProj);
-    router.push(`/editor?id=${newProj.id}&record=auto&ratio=${aspectRatio}&webcam=${enableWebcam}&fx=${autoEffect}`);
+    router.push(`/editor?id=${newProj.id}&record=auto&ratio=${aspectRatio}&webcam=${enableWebcam}&fx=${autoEffect}&mic=${recordMic}`);
   };
 
   const handleCreateNew = (aspectRatio: AspectRatio = "16:9", title?: string) => {

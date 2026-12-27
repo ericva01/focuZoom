@@ -73,6 +73,8 @@ interface MultiTrackTimelineProps {
   webcamClip?: TimelineClip | null;
   isWebcamHidden?: boolean;
   onToggleWebcamHidden?: () => void;
+  isAudioMuted?: boolean;
+  onToggleAudioMuted?: () => void;
 }
 
 /**
@@ -200,13 +202,14 @@ function MultiTrackTimelineBase({
   webcamClip,
   isWebcamHidden = false,
   onToggleWebcamHidden,
+  isAudioMuted = false,
+  onToggleAudioMuted,
 }: MultiTrackTimelineProps) {
   const tracksScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Timeline UI States
   const [zoomScale, setZoomScale] = useState<number>(1.0); // 0.5x (overview) to 3.0x (sub-second precision)
   const [snappingEnabled, setSnappingEnabled] = useState<boolean>(true);
-  const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [isVideoHidden, setIsVideoHidden] = useState<boolean>(false);
   const [isVideoTrackLocked, setIsVideoTrackLocked] = useState<boolean>(false);
   const [isKeyframeTrackLocked, setIsKeyframeTrackLocked] = useState<boolean>(false);
@@ -1360,7 +1363,9 @@ function MultiTrackTimelineBase({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setIsAudioMuted(!isAudioMuted)}
+                  onClick={onToggleAudioMuted}
+                  title={isAudioMuted ? "Unmute sound" : "Mute sound"}
+                  aria-pressed={isAudioMuted}
                   className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
                 >
                   {isAudioMuted ? <VolumeX className="w-3 h-3 text-red-500" /> : <Volume2 className="w-3 h-3" />}
