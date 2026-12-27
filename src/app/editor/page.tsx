@@ -274,11 +274,15 @@ export default function EditorPage() {
   const [isWebcamHidden, setIsWebcamHidden] = useState<boolean>(false);
   const [isWebcamReviewOpen, setIsWebcamReviewOpen] = useState<boolean>(false);
 
+  const [recordMic, setRecordMic] = useState<boolean>(true);
+  const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
+
   // Screen recording hook with automatic canvas import and click keyframe mapping
   const screenRecorder = useScreenRecorder({
     enableWebcam,
     webcamDeviceId: selectedCameraId,
     hideDeviceCursor: autoEffectEnabled && config.hideDeviceCursor !== false,
+    recordMic,
     onImportRecording: ({ blobUrl, metadata: recMeta, events: recEvents, webcamBlobUrl, videoBlob, webcamBlob }) => {
       if (videoBlob) videoBlobRef.current = videoBlob;
       if (webcamBlob) webcamBlobRef.current = webcamBlob;
@@ -369,6 +373,15 @@ export default function EditorPage() {
     },
     defaultZoomScale: config.defaultZoomScale,
   });
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = isAudioMuted;
+  }, [isAudioMuted]);
+
+  // Otherwise the open project's sound would end up in the new recording
+  useEffect(() => {
+    if (screenRecorder.isRecording) videoRef.current?.pause();
+  }, [screenRecorder.isRecording]);
 
   // Partial update helper for config
   const handleUpdateConfig = useCallback((updates: Partial<CanvasConfig>) => {
@@ -721,20 +734,23 @@ export default function EditorPage() {
       aspectRatio: ratio,
       autoEffect: enableFx,
       enableWebcam: withCam,
+      recordMic: withMic,
     }: {
       aspectRatio: AspectRatio;
       autoEffect: boolean;
       enableWebcam: boolean;
+      recordMic: boolean;
     }) => {
       setAutoEffectEnabled(enableFx);
       if (ratio) {
         setConfig((prev) => ({ ...prev, aspectRatio: ratio }));
       }
       setEnableWebcam(withCam);
+      setRecordMic(withMic);
       setIsCreateModalOpen(false);
       setTimeout(async () => {
         // Only animation recordings draw their own cursor; a normal one keeps the real one.
-        await startRecordingRef.current({ enableWebcam: withCam, ...(enableFx ? {} : { hideDeviceCursor: false }) });
+        await startRecordingRef.current({ enableWebcam: withCam, recordMic: withMic, ...(enableFx ? {} : { hideDeviceCursor: false }) });
       }, 200);
     },
     [setAutoEffectEnabled]
@@ -751,6 +767,7 @@ export default function EditorPage() {
         aspectRatio: (params.get("ratio") as AspectRatio | null) ?? "16:9",
         autoEffect: params.get("fx") !== "false",
         enableWebcam: params.get("webcam") === "true",
+        recordMic: params.get("mic") !== "false",
       });
     }, 500);
     return () => clearTimeout(timer);
@@ -1789,6 +1806,13 @@ export default function EditorPage() {
 
           <div className="h-4 w-px bg-white/20" />
 
+          <div className="text-[11px] text-slate-300 whitespace-nowrap">
+            Voice {screenRecorder.audioSources.mic ? "on" : "off"} · Computer sound{" "}
+            {screenRecorder.audioSources.system ? "on" : "off"}
+          </div>
+
+          <div className="h-4 w-px bg-white/20" />
+
           <button
             onClick={screenRecorder.stopRecording}
             className="flex items-center gap-1.5 px-3.5 py-1 rounded-lg bg-select hover:bg-select text-onselect text-xs font-bold shadow-md shadow-select/30 transition-all"
@@ -2012,6 +2036,8 @@ export default function EditorPage() {
               }
             : null
         }
+        isAudioMuted={isAudioMuted}
+        onToggleAudioMuted={() => setIsAudioMuted((m) => !m)}
         isWebcamHidden={isWebcamHidden}
         onToggleWebcamHidden={() => {
           setIsWebcamHidden((prev) => {
@@ -2136,6 +2162,7 @@ export default function EditorPage() {
         initialAspectRatio={config.aspectRatio}
         initialStep={createModalStep}
         initialAutoEffect={autoEffectEnabled}
+        initialRecordMic={recordMic}
       />
 
       {/* Auto Effect Feedback Toast Banner */}

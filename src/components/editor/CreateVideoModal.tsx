@@ -9,6 +9,7 @@ import {
   Smartphone,
   Square,
   Camera,
+  Mic,
   Upload,
   Plus,
   CheckCircle2,
@@ -42,6 +43,7 @@ export interface CreateVideoModalProps {
     aspectRatio: AspectRatio;
     autoEffect: boolean;
     enableWebcam: boolean;
+    recordMic: boolean;
   }) => void;
   onOpenAiSettings: () => void;
   onStartBlankProject?: (aspectRatio: AspectRatio) => void;
@@ -51,6 +53,7 @@ export interface CreateVideoModalProps {
   initialStep?: "choose" | "record";
   /** Preselects animation (true) or normal (false) recording. */
   initialAutoEffect?: boolean;
+  initialRecordMic?: boolean;
 }
 
 export function CreateVideoModal({
@@ -63,10 +66,12 @@ export function CreateVideoModal({
   initialAspectRatio = "16:9",
   initialStep = "choose",
   initialAutoEffect = true,
+  initialRecordMic = true,
 }: CreateVideoModalProps) {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(initialAspectRatio);
   const [autoEffect, setAutoEffect] = useState<boolean>(initialAutoEffect);
   const [enableWebcam, setEnableWebcam] = useState<boolean>(false);
+  const [recordMic, setRecordMic] = useState<boolean>(initialRecordMic);
 
   // Quick API Key setup state
   const [aiConfig, setAiConfig] = useState(aiAgentService.getConfig());
@@ -86,12 +91,13 @@ export function CreateVideoModal({
     if (isOpen) {
       setStep(initialStep);
       setAutoEffect(initialAutoEffect);
+      setRecordMic(initialRecordMic);
       setEditFiles([]);
       setAiConfig(aiAgentService.loadConfig());
       setKeyFeedback(null);
       setQuickApiKey("");
     }
-  }, [isOpen, initialStep, initialAutoEffect]);
+  }, [isOpen, initialStep, initialAutoEffect, initialRecordMic]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -137,6 +143,7 @@ export function CreateVideoModal({
       aspectRatio,
       autoEffect,
       enableWebcam,
+      recordMic,
     });
     onClose();
   };
@@ -454,8 +461,20 @@ export function CreateVideoModal({
                 </div>
               </div>
 
-              {/* Webcam toggle */}
+              {/* Microphone and webcam toggles */}
               <div className="space-y-2 flex flex-col justify-end">
+                <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-800 dark:text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={recordMic}
+                    onChange={(e) => setRecordMic(e.target.checked)}
+                    className="w-4 h-4 rounded border-slate-300 dark:border-white/20 text-select focus:ring-select"
+                  />
+                  <span className="font-medium flex items-center gap-1.5">
+                    <Mic className="w-3.5 h-3.5 text-slate-400" />
+                    Record my voice (microphone)
+                  </span>
+                </label>
                 <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
@@ -470,6 +489,10 @@ export function CreateVideoModal({
                 </label>
               </div>
             </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              To record computer sound too, turn on the share audio option in the window that asks what to share.
+            </p>
 
             {/* Launch Record Action */}
             <Button

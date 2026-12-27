@@ -342,7 +342,6 @@ function VideoCanvasBase({
         ref={videoRef}
         src={videoSrc || undefined}
         playsInline
-        muted
         crossOrigin="anonymous"
         className="hidden"
       />

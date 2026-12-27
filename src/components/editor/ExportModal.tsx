@@ -28,6 +28,7 @@ import {
   GoogleDriveModal,
   GoogleDriveIcon,
 } from "@/components/editor/GoogleDriveModal";
+import { captureElementAudio } from "@/lib/recordingAudio";
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -163,9 +164,8 @@ export function ExportModal({
     setRemainingSec(Math.ceil(duration));
     setExportedUrl(null);
 
-    // Pause video, ensure muted for uninterrupted playback, and seek to start
+    // Pause video and seek to start
     video.pause();
-    video.muted = true;
     video.currentTime = 0;
 
     // Wait for video seek to complete
@@ -296,17 +296,24 @@ export function ExportModal({
       exportStream = canvas.captureStream(exportFps);
     }
 
-    let mimeType = "video/webm;codecs=vp9";
-    if (!MediaRecorder.isTypeSupported(mimeType)) {
-      mimeType = "video/webm;codecs=vp8";
+    // The canvas only has the picture, so the sound comes from the player
+    let releaseAudio = () => {};
+    try {
+      const audio = captureElementAudio(video);
+      exportStream.addTrack(audio.track);
+      releaseAudio = audio.release;
+    } catch (err) {
+      console.warn("Exporting without sound:", err);
     }
-    if (!MediaRecorder.isTypeSupported(mimeType)) {
-      mimeType = "video/webm";
-    }
+
+    const mimeType =
+      ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus"].find((m) => MediaRecorder.isTypeSupported(m)) ??
+      "video/webm";
 
     const recorder = new MediaRecorder(exportStream, {
       mimeType,
       videoBitsPerSecond: bitrate,
+      audioBitsPerSecond: 160000,
     });
     mediaRecorderRef.current = recorder;
 
@@ -316,6 +323,7 @@ export function ExportModal({
     };
 
     recorder.onstop = () => {
+      releaseAudio();
       if (animFrameIdRef.current) {
         cancelAnimationFrame(animFrameIdRef.current);
         animFrameIdRef.current = null;

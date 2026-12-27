@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { ClickEvent, CursorPoint, VideoMetadata } from "@/types/editor";
 import { desktopBridge } from "@/lib/desktopBridge";
 import { clusterNearbyClicks } from "@/utils/clickClusterer";
+import { mixAudio } from "@/lib/recordingAudio";
 
 export interface ScreenRecorderResult {
   blobUrl: string;
@@ -20,7 +21,12 @@ export interface UseScreenRecorderOptions {
   enableWebcam?: boolean;
   webcamDeviceId?: string | null;
   hideDeviceCursor?: boolean;
+  /** Record the microphone along with the screen. */
+  recordMic?: boolean;
 }
+
+/** The user closed the picker or refused access. */
+const isRefusal = (err: unknown) => err instanceof Error && err.name === "NotAllowedError";
 
 /**
  * Scales mouse click and movement coordinates (x, y) relative to the actual width
@@ -67,11 +73,14 @@ export function useScreenRecorder({
   enableWebcam = false,
   webcamDeviceId = null,
   hideDeviceCursor = true,
+  recordMic = true,
 }: UseScreenRecorderOptions) {
   const [isRecording, setIsRecording] = useState<boolean>(false);
   const [recordingDuration, setRecordingDuration] = useState<number>(0);
   const [clickCount, setClickCount] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  // Which sounds the current recording is really getting
+  const [audioSources, setAudioSources] = useState({ mic: false, system: false });
 
   // Live webcam stream state for live preview during recording
   const [liveWebcamStream, setLiveWebcamStream] = useState<MediaStream | null>(null);
@@ -79,6 +88,8 @@ export function useScreenRecorder({
 
   const streamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const stopAudioRef = useRef<(() => void) | null>(null);
+  const recordMicRef = useRef<boolean>(recordMic);
   const chunksRef = useRef<Blob[]>([]);
 
   // Webcam separate recording refs
@@ -100,6 +111,10 @@ export function useScreenRecorder({
   useEffect(() => {
     hideDeviceCursorRef.current = hideDeviceCursor;
   }, [hideDeviceCursor]);
+
+  useEffect(() => {
+    recordMicRef.current = recordMic;
+  }, [recordMic]);
 
   const startTimeRef = useRef<number>(0);
   // Wall-clock moment the user stopped; used for duration fallbacks only
@@ -314,6 +329,7 @@ export function useScreenRecorder({
           streamRef.current.getTracks().forEach((track) => track.stop());
           streamRef.current = null;
         }
+        stopAudioRef.current?.();
 
         // Measure true dimensions & duration via offscreen video
         const tempVideo = document.createElement("video");
@@ -441,11 +457,12 @@ export function useScreenRecorder({
         streamRef.current.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
       }
+      stopAudioRef.current?.();
     }
   }, [onImportRecording, defaultZoomScale]);
 
   // Start recording handler
-  const startRecording = useCallback(async (options?: { enableWebcam?: boolean; hideDeviceCursor?: boolean }): Promise<boolean> => {
+  const startRecording = useCallback(async (options?: { enableWebcam?: boolean; hideDeviceCursor?: boolean; recordMic?: boolean }): Promise<boolean> => {
     setError(null);
     const shouldRecordWebcam =
       options?.enableWebcam !== undefined
@@ -515,9 +532,14 @@ export function useScreenRecorder({
               frameRate: { ideal: 60, max: 60 },
               cursor: cursorConstraint,
             } as MediaTrackConstraints,
-            audio: true,
+            // Keep music and videos untouched: voice clean-up is only for the microphone
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+            systemAudio: "include",
+            windowAudio: "system",
           } as DisplayMediaStreamOptions);
-        } catch {
+        } catch (err) {
+          // Asking again after a refusal would only reopen the picker, this time without sound
+          if (isRefusal(err)) throw err;
           try {
             stream = await navigator.mediaDevices.getDisplayMedia({
               video: {
@@ -528,7 +550,8 @@ export function useScreenRecorder({
               } as MediaTrackConstraints,
               audio: false,
             } as DisplayMediaStreamOptions);
-          } catch {
+          } catch (err) {
+            if (isRefusal(err)) throw err;
             // Ultimate fallback without cursor constraint for compatibility with older browsers
             stream = await navigator.mediaDevices.getDisplayMedia({
               video: {
@@ -544,16 +567,39 @@ export function useScreenRecorder({
 
       streamRef.current = stream;
 
-      // Select optimal WebM codec
-      let mimeType = "video/webm;codecs=vp9";
-      if (!MediaRecorder.isTypeSupported(mimeType)) {
-        mimeType = "video/webm;codecs=vp8";
+      // The screen never carries the user's voice, so the microphone is opened separately
+      let micStream: MediaStream | null = null;
+      if (options?.recordMic ?? recordMicRef.current) {
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          });
+        } catch (micErr) {
+          console.warn("[ScreenRecorder] Recording without microphone:", micErr);
+          setError(
+            isRefusal(micErr)
+              ? "Your voice is not being recorded: microphone access is blocked for this app."
+              : "Your voice is not being recorded: no working microphone was found."
+          );
+          setTimeout(() => setError(null), 8000);
+        }
       }
-      if (!MediaRecorder.isTypeSupported(mimeType)) {
-        mimeType = "video/webm";
-      }
+      const mixed = mixAudio([stream, micStream]);
+      stopAudioRef.current = () => {
+        micStream?.getTracks().forEach((t) => t.stop());
+        mixed.close();
+        stopAudioRef.current = null;
+      };
+      setAudioSources({ mic: !!micStream, system: stream.getAudioTracks().length > 0 });
 
-      const recorder = new MediaRecorder(stream, {
+      // Select optimal WebM codec
+      const mimeType =
+        ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus"].find((m) => MediaRecorder.isTypeSupported(m)) ??
+        "video/webm";
+
+      const recordedTracks = [...stream.getVideoTracks(), ...(mixed.track ? [mixed.track] : [])];
+      const recorder = new MediaRecorder(new MediaStream(recordedTracks), {
+        audioBitsPerSecond: 160000,
         mimeType,
         videoBitsPerSecond: 25000000, // 25 Mbps for ultra-crisp 4K/1080p text and UI detail
       });
@@ -702,6 +748,9 @@ export function useScreenRecorder({
       }, 400);
       return true;
     } catch (err: unknown) {
+      stopAudioRef.current?.();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
       if (err instanceof Error && err.name !== "NotAllowedError") {
         setError(err.message || "Failed to start screen recording.");
         setTimeout(() => setError(null), 5000);
@@ -730,6 +779,7 @@ export function useScreenRecorder({
       if (webcamStreamRef.current) {
         webcamStreamRef.current.getTracks().forEach((t) => t.stop());
       }
+      stopAudioRef.current?.();
     };
   }, []);
 
@@ -737,6 +787,7 @@ export function useScreenRecorder({
     isRecording,
     recordingDuration,
     clickCount,
+    audioSources,
     error,
     clearError,
     startRecording,
